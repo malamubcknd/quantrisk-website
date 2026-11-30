@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { fetchNews, fetchNewsSummary, triggerScrape, NewsArticle, NewsSummary, PeriodCount } from '@/lib/api';
+import {
+  fetchNews, fetchNewsSummary, fetchNewsEmailCounts, setNewsEmailHold, triggerScrape,
+  NewsArticle, NewsSummary, PeriodCount, NewsEmailCounts, NewsEmailFilter, NewsEmailStatus,
+} from '@/lib/api';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { SoWhatPanel } from '@/components/analysis/SoWhatPanel';
 import {
   Newspaper, RefreshCw, AlertTriangle, TrendingUp, Tag,
   ChevronDown, ChevronUp, ExternalLink, Brain, Shield, Wifi,
-  Globe, Search, CalendarDays, X, Cpu, Briefcase
+  Globe, Search, CalendarDays, X, Cpu, Briefcase, Hourglass, Send, PauseCircle, PlayCircle
 } from 'lucide-react';
 
 const HelpIcon = ({ className }: { className?: string }) => (
@@ -96,6 +99,51 @@ const SENTIMENT_STYLE: Record<string, string> = {
   neutral:  'text-slate-400 bg-slate-400/10',
   positive: 'text-green-400 bg-green-400/10',
 };
+
+const EMAIL_STATUS_META: Record<NewsEmailStatus, { label: string; title: string; cls: string; icon: React.ReactNode }> = {
+  next: {
+    label: 'Ready · next email',
+    title: 'Passes every email rule and is in the top picks for its category — it goes out on the next digest run.',
+    cls: 'border-green-400/30 bg-green-400/10 text-green-300',
+    icon: <Send className="w-3 h-3" />,
+  },
+  ready: {
+    label: 'Ready · queued',
+    title: 'Passes every email rule but other articles in its category rank higher this run — it goes out on a later run (while still within the age limit).',
+    cls: 'border-emerald-400/20 bg-emerald-400/5 text-emerald-300/80',
+    icon: <Send className="w-3 h-3" />,
+  },
+  pending_ai: {
+    label: 'Waiting for AI · email pending',
+    title: 'Passes the email rules but its AI summary / implications are not finished. It will be emailed on a later run.',
+    cls: 'border-amber-400/30 bg-amber-400/10 text-amber-300',
+    icon: <Hourglass className="w-3 h-3" />,
+  },
+  held: {
+    label: 'On hold · not emailed',
+    title: 'You put this article on hold. It is skipped by the email digest until you release it.',
+    cls: 'border-slate-300/30 bg-slate-300/10 text-slate-200',
+    icon: <PauseCircle className="w-3 h-3" />,
+  },
+};
+
+const EMAIL_FILTERS: { key: NewsEmailFilter; label: string; countKey: keyof NewsEmailCounts; help: string; active: string; icon: React.ReactNode }[] = [
+  {
+    key: 'ready', label: 'Ready to send', countKey: 'ready',
+    help: 'Articles that passed every stage and are only waiting for the email digest to run. Once emailed they drop off this list. “Next email” ones go out on the next run; “queued” ones rank lower in their category and go out later.',
+    active: 'bg-green-400/15 border-green-400/40 text-green-300', icon: <Send className="w-3.5 h-3.5" />,
+  },
+  {
+    key: 'pending_ai', label: 'Waiting for AI', countKey: 'pendingAi',
+    help: 'Articles that pass every email rule but are still waiting for the AI summary / implications. They will be sent on a later digest run once the AI finishes.',
+    active: 'bg-amber-400/15 border-amber-400/40 text-amber-300', icon: <Hourglass className="w-3.5 h-3.5" />,
+  },
+  {
+    key: 'held', label: 'On hold', countKey: 'held',
+    help: 'Articles you marked “Hold from email”. They are always skipped by the digest until you release them.',
+    active: 'bg-slate-300/15 border-slate-300/40 text-slate-200', icon: <PauseCircle className="w-3.5 h-3.5" />,
+  },
+];
 
 const CATEGORIES = ['strategic', 'governance', 'financial', 'technology', 'operational', 'external', 'other'];
 
@@ -218,12 +266,16 @@ function ArticleCard({
   article,
   isExpanded,
   onToggle,
+  onHoldChange,
 }: {
   article: NewsArticle & { subcategory?: string | null };
   isExpanded: boolean;
   onToggle: () => void;
+  onHoldChange: (id: string, hold: boolean) => Promise<void>;
 }) {
   const [showFull, setShowFull] = useState(false);
+  const [holdBusy, setHoldBusy] = useState(false);
+  const emailMeta = article.emailStatus ? EMAIL_STATUS_META[article.emailStatus] : null;
   const cat  = article.category  ? CATEGORY_META[article.category.toLowerCase()]  : null;
   const tier = article.alertTier ? TIER_STYLE[article.alertTier]     : null;
   const bodyFull = article.body ?? '';
@@ -285,6 +337,14 @@ function ArticleCard({
               )}
               {article.impactGhsMid != null && (
                 <span className="font-mono text-mtn-yellow">~{fmtGhs(article.impactGhsMid)} impact</span>
+              )}
+              {emailMeta && (
+                <span
+                  title={emailMeta.title}
+                  className={`flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono ${emailMeta.cls}`}
+                >
+                  {emailMeta.icon} {emailMeta.label}
+                </span>
               )}
             </div>
           </div>
@@ -411,6 +471,26 @@ function ArticleCard({
             <span className="text-xs text-on-surface-variant font-mono">
               Opens source ({article.sourceName ?? 'External'}) in new tab
             </span>
+            <button
+              type="button"
+              disabled={holdBusy}
+              onClick={async () => {
+                setHoldBusy(true);
+                try { await onHoldChange(article.id, !article.emailHeld); } finally { setHoldBusy(false); }
+              }}
+              title={article.emailHeld
+                ? 'Release: let the email digest send this article again (if it still passes every rule).'
+                : 'Hold: the email digest will skip this article until you release it.'}
+              className={`ml-auto inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold border transition-all disabled:opacity-50 ${
+                article.emailHeld
+                  ? 'border-green-400/30 text-green-300 hover:bg-green-400/10'
+                  : 'border-slate-300/25 text-slate-200 hover:bg-white/5'
+              }`}
+            >
+              {article.emailHeld
+                ? <><PlayCircle className="w-4 h-4" /> {holdBusy ? 'Releasing…' : 'Release for email'}</>
+                : <><PauseCircle className="w-4 h-4" /> {holdBusy ? 'Holding…' : 'Hold from email'}</>}
+            </button>
           </div>
         </div>
       )}
@@ -438,11 +518,14 @@ export default function NewsPage() {
   const [dateFrom,       setDateFrom]       = useState('');
   const [dateTo,         setDateTo]         = useState('');
   const [filters,        setFilters]        = useState(EMPTY_FILTERS);
+  const [emailFilter,    setEmailFilter]    = useState<NewsEmailFilter | null>(null);
+  const [emailCounts,    setEmailCounts]    = useState<NewsEmailCounts | null>(null);
   const offsetRef = React.useRef(0);
 
   const loadData = useCallback(async (
     category?: string,
     applied = EMPTY_FILTERS,
+    emailStatus: NewsEmailFilter | null = null,
   ) => {
     setLoading(true);
     setError(null);
@@ -456,6 +539,7 @@ export default function NewsPage() {
           dateTo: applied.dateTo || undefined,
           limit: PAGE_SIZE,
           offset: 0,
+          emailStatus: emailStatus ?? undefined,
         }),
         fetchNewsSummary(
           applied.keyword || undefined,
@@ -466,6 +550,8 @@ export default function NewsPage() {
 
       setArticles(arts);
       setSummary(sum);
+      // Badge count is informational: never block the feed if it fails
+      fetchNewsEmailCounts().then(setEmailCounts).catch(() => setEmailCounts(null));
       setHasMore(arts.length === PAGE_SIZE);
       offsetRef.current = arts.length;
     } catch (e) {
@@ -486,6 +572,7 @@ export default function NewsPage() {
         dateTo: filters.dateTo || undefined,
         limit: PAGE_SIZE,
         offset: offsetRef.current,
+        emailStatus: emailFilter ?? undefined,
       });
       setArticles(prev => [...prev, ...more]);
       setHasMore(more.length === PAGE_SIZE);
@@ -495,7 +582,7 @@ export default function NewsPage() {
     } finally {
       setLoadingMore(false);
     }
-  }, [activeCategory, activeSubcategory, filters]);
+  }, [activeCategory, activeSubcategory, filters, emailFilter]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadData(), 0);
@@ -506,7 +593,7 @@ export default function NewsPage() {
     setScraping(true);
     try {
       const result = await triggerScrape();
-      await loadData(activeSubcategory || activeCategory || undefined, filters);
+      await loadData(activeSubcategory || activeCategory || undefined, filters, emailFilter);
       alert(`Scrape complete — ${result.newArticles} new articles ingested.`);
     } catch (e) {
       alert(`Scrape failed: ${e}`);
@@ -519,21 +606,21 @@ export default function NewsPage() {
     setActiveCategory(cat);
     setActiveSubcategory(null);
     setExpandedId(null);
-    loadData(cat ?? undefined, filters);
+    loadData(cat ?? undefined, filters, emailFilter);
   }
 
   function handleSubcategoryFilter(subcat: string | null) {
     setActiveSubcategory(subcat);
     setExpandedId(null);
     const filterToUse = subcat || activeCategory || undefined;
-    loadData(filterToUse, filters);
+    loadData(filterToUse, filters, emailFilter);
   }
 
   function applySearch() {
     const next = { keyword: keyword.trim(), dateFrom, dateTo };
     setFilters(next);
     setExpandedId(null);
-    void loadData(activeSubcategory || activeCategory || undefined, next);
+    void loadData(activeSubcategory || activeCategory || undefined, next, emailFilter);
   }
 
   function clearSearch() {
@@ -542,7 +629,28 @@ export default function NewsPage() {
     setDateTo('');
     setFilters(EMPTY_FILTERS);
     setExpandedId(null);
-    void loadData(activeSubcategory || activeCategory || undefined, EMPTY_FILTERS);
+    void loadData(activeSubcategory || activeCategory || undefined, EMPTY_FILTERS, emailFilter);
+  }
+
+  function toggleEmailFilter(key: NewsEmailFilter) {
+    const next = emailFilter === key ? null : key;
+    setEmailFilter(next);
+    setExpandedId(null);
+    void loadData(activeSubcategory || activeCategory || undefined, filters, next);
+  }
+
+  async function handleHoldChange(id: string, hold: boolean) {
+    try {
+      await setNewsEmailHold(id, hold);
+    } catch (e) {
+      alert(`Could not ${hold ? 'hold' : 'release'} the article: ${e}`);
+      return;
+    }
+    // Statuses shift (another article may move up to "next"), so reload this view
+    // but keep the article open if it is still in the list.
+    const keepOpen = expandedId;
+    await loadData(activeSubcategory || activeCategory || undefined, filters, emailFilter);
+    setExpandedId(keepOpen);
   }
 
   const sortedArticles = useMemo(() => {
@@ -654,6 +762,38 @@ export default function NewsPage() {
         )}
       </div>
 
+      {/* Email status filters */}
+      <div className="space-y-2">
+        <p className="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">Email status</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {EMAIL_FILTERS.map(f => {
+            const isActive = emailFilter === f.key;
+            const count = emailCounts?.[f.countKey];
+            return (
+              <button
+                key={f.key}
+                onClick={() => toggleEmailFilter(f.key)}
+                aria-pressed={isActive}
+                title={f.help}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-mono border transition-all ${
+                  isActive ? f.active : 'border-white/10 text-on-surface-variant hover:border-white/20'
+                }`}
+              >
+                {f.icon}
+                {f.label}{count != null ? ` (${count})` : ''}
+                {f.key === 'ready' && emailCounts && emailCounts.ready > 0 ? ` · ${emailCounts.next} next` : ''}
+                {isActive && <X className="w-3 h-3 ml-0.5" />}
+              </button>
+            );
+          })}
+        </div>
+        {emailFilter && (
+          <p className="text-[11px] text-on-surface-variant">
+            {EMAIL_FILTERS.find(f => f.key === emailFilter)?.help}
+          </p>
+        )}
+      </div>
+
       {/* Risk Categories (Layer 1) */}
       <div className="space-y-2 animate-in fade-in duration-200">
         <p className="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">Risk Categories (Layer 1)</p>
@@ -736,7 +876,12 @@ export default function NewsPage() {
       ) : sortedArticles.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-on-surface-variant gap-3">
           <Newspaper className="w-10 h-10 opacity-30" />
-          <p className="text-sm">No articles found. Adjust the filters or click &quot;Scrape Now&quot; to fetch the latest news.</p>
+          <p className="text-sm">
+            {emailFilter === 'ready' && 'No articles are ready to send right now — nothing has passed every email rule yet, or everything ready has already been emailed.'}
+            {emailFilter === 'pending_ai' && 'No articles are waiting for the AI — everything eligible for the email digest has its AI summary.'}
+            {emailFilter === 'held' && 'No articles are on hold. Open an article and click “Hold from email” to keep it out of the digest.'}
+            {!emailFilter && <>No articles found. Adjust the filters or click &quot;Scrape Now&quot; to fetch the latest news.</>}
+          </p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -746,6 +891,7 @@ export default function NewsPage() {
               article={a}
               isExpanded={expandedId === a.id}
               onToggle={() => setExpandedId(prev => prev === a.id ? null : a.id)}
+              onHoldChange={handleHoldChange}
             />
           ))}
 

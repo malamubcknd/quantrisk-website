@@ -9,7 +9,7 @@ All email recipients, sender preferences, and thresholds are configured here.
 # ── 1. OUTLOOK SENDER PREFERENCE ──────────────────────────────────────────────
 # If you have multiple accounts set up in your Outlook profile, input your work email here.
 # Leave it as "" (empty string) to automatically use your default Outlook account.
-SENDER_EMAIL = "brmcompliance@mtn.com"
+SENDER_EMAIL = "BRMCompliance@mtn.com"
  
  
 # ── 2. NEWS FEED DIGEST RECIPIENTS (OPTIONAL) ──────────────────────────────────
@@ -21,28 +21,28 @@ NEWS_CATEGORIES = ["strategic", "governance", "financial", "technology", "operat
 # its articles still go into the consolidated Head of Risks digest.
 NEWS_RECIPIENTS = {
     "strategic": {
-        "to":  ["marvin.alamu@mtn.com"],
-        "cc":  ["marvin.alamu@mtn.com"],
+        "to":  [""],
+        "cc":  [""],
     },
     "governance": {
-        "to":  ["marvin.alamu@mtn.com"],
-        "cc":  ["marvin.alamu@mtn.com"],
+        "to":  [""],
+        "cc":  [""],
     },
     "financial": {
-        "to":  ["marvin.alamu@mtn.com"],
-        "cc":  ["marvin.alamu@mtn.com"],
+        "to":  [""],
+        "cc":  [""],
     },
     "technology": {
-        "to":  ["marvin.alamu@mtn.com"],
+        "to":  [""],
         "cc":  [""],
     },
     "operational": {
-        "to":  ["marvin.alamu@mtn.com"],
-        "cc":  ["marvin.alamu@mtn.com"],
+        "to":  [""],
+        "cc":  [""],
     },
     "external": {
-        "to":  ["marvin.alamu@mtn.com"],
-        "cc":  ["marvin.alamu@mtn.com"],
+        "to":  [""],
+        "cc":  [""],
     },
 }
  

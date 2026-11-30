@@ -551,7 +551,8 @@ MTN_KEYWORDS = [
     "Cybersecurity Act 2020 Act 1038 Ghana", "Spectrum licensing Ghana", "Quality of Service Ghana",
     "Telecommunications law Ghana", "Telecommunications policy Ghana",
     "Telecommunications compliance Ghana", "Telecommunications licensing Ghana",
-    "Telecommunications cybersecurity Ghana", "Telecommunications consumer protection Ghana",
+    "Telecommunications cybersecurity Ghana", "Telecommunications consumer protection Ghana","GhIPSS",
+    "Ghana Interbank Payment and Settlement Systems Limited","GhQR",
 ]
 
 # Kept for other modules that import it (Ghana signals; see _GHANA_FOCUS_TERMS below)

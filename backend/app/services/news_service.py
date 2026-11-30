@@ -34,6 +34,7 @@ def list_news(
     keyword: str | None = None,
     limit: int = 30,
     offset: int = 0,
+    article_ids: set[str] | None = None,
 ) -> list[dict]:
     query = (
         db.query(Article, RiskScore)
@@ -70,6 +71,11 @@ def list_news(
             RiskScore.subcategory == category,
             RiskScore.subcategory.ilike(f"%{clean_cat}%")
         ))
+
+    if article_ids is not None:
+        if not article_ids:
+            return []
+        query = query.filter(Article.id.in_(list(article_ids)))
 
     rows = query.offset(offset).limit(limit).all()
     return [_row_to_dict(article, risk_score) for article, risk_score in rows]

@@ -279,4 +279,4 @@ def generate_ai_content(
     return None
 
 
- generate_so_what = generate_ai_content
+#  generate_so_what = generate_ai_content

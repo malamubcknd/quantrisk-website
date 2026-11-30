@@ -167,6 +167,17 @@ def record_run_end(done: int, priority_done: int, failed: int, stopped_reason: s
     _update(fn)
 
 
+def record_run_skipped(source: str, reason: str) -> None:
+    """A scheduled run that did not start (nothing was processed, the queue is untouched)."""
+    setup()
+    logger.warning("BACKFILL SKIPPED (%s): %s", source, reason)
+
+    def fn(s: dict) -> None:
+        s["last_skipped_at"] = _now()
+        s["last_skipped_reason"] = reason
+    _update(fn)
+
+
 def tail(lines: int = 15) -> list[str]:
     """Last lines of the activity log (for the status report)."""
     try:

@@ -48,6 +48,17 @@ def aware(dt: Optional[datetime], fallback: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
+def held_article_ids() -> set[str]:
+    """Articles put ON HOLD in the News Feed (never emailed until released)."""
+    try:
+        from app.models.database import SessionLocal
+        from app.models.email_hold import EmailHold
+        with SessionLocal() as db:
+            return {row[0] for row in db.query(EmailHold.article_id).all()}
+    except Exception:  # noqa: BLE001 - table not created yet (server not restarted) -> nothing held
+        return set()
+
+
 def ai_complete(article) -> bool:
     return is_usable_summary(article.summary) and bool(parse_analysis(article.analysis))
 
@@ -68,6 +79,7 @@ class Context:
     max_age_days: int = field(default_factory=lambda: setting("MAX_AGE_DAYS", 7))
     min_relevance: float = field(default_factory=lambda: setting("NEWS_MIN_MTN_RELEVANCE", 0.0))
     alert_tiers: list = field(default_factory=lambda: list(setting("ALERT_TIERS_TO_SEND", []) or []))
+    held_ids: set[str] = field(default_factory=held_article_ids)
 
     @property
     def cutoff(self) -> datetime:
@@ -119,6 +131,9 @@ NEWS_RULES: list[Rule] = [
     Rule("sent", NOT_SENT,
          lambda: "already emailed (in the sent log)",
          lambda it, ctx: it.article.id not in ctx.sent_ids),
+    Rule("held", NOT_SENT,
+         lambda: "on hold in the News Feed (skipped until you release it)",
+         lambda it, ctx: it.article.id not in ctx.held_ids),
     Rule("age", NOT_SENT,
          lambda: f"too old (more than MAX_AGE_DAYS = {setting('MAX_AGE_DAYS')} days)",
          lambda it, ctx: it.when(ctx.now) >= ctx.cutoff),
@@ -185,6 +200,55 @@ def select_news_for_category(db, category: str, ctx: Context) -> tuple[list[News
             waiting += 1
     passing.sort(key=lambda it: news_rank_score(it, ctx.now), reverse=True)
     return passing[: setting("NEWS_TOP_N", 0)], waiting
+
+
+# Email status of an article as shown in the News Feed
+STATUS_NEXT = "next"            # passes every rule AND in the top NEWS_TOP_N -> goes out on the next digest run
+STATUS_READY = "ready"          # passes every rule, queued behind the top NEWS_TOP_N of its category
+STATUS_PENDING_AI = "pending_ai"  # passes the rules but waits for the AI summary / implications
+STATUS_HELD = "held"            # put on hold by a user
+
+
+def news_email_statuses(db, now: Optional[datetime] = None) -> dict[str, str]:
+    """
+    {article_id: status} for every article that is on its way to the news digest,
+    using the same categories, rules, sent log and ranking as send_news_digest.
+    Articles that fail a NOT_SENT rule (old, irrelevant, already emailed...) are left out,
+    except held ones, which are always listed so they can be released.
+    """
+    from app.models.article import Article
+    from app.models.risk_score import RiskScore
+    from app.services.email_service import load_sent_ids
+
+    ctx = Context(now=now or datetime.now(timezone.utc),
+                  sent_ids=load_sent_ids(setting("SENT_NEWS_LOG", "app/logs/sent_news.csv")))
+    statuses: dict[str, str] = {aid: STATUS_HELD for aid in ctx.held_ids}
+
+    rows = (
+        db.query(Article, RiskScore)
+        .join(RiskScore, RiskScore.article_id == Article.id)
+        .filter(RiskScore.category.in_(list(ctx.digest_categories)))
+        .all()
+    )
+    passing: dict[str, list[NewsItem]] = {}
+    seen: set[str] = set()
+    for article, risk in rows:
+        if article.id in seen or article.id in statuses:
+            continue
+        item = NewsItem(article, risk)
+        failed = first_failed_rule(item, NEWS_RULES, ctx)
+        if failed is None:
+            seen.add(article.id)
+            passing.setdefault(item.category, []).append(item)
+        elif failed.bucket == WAITING:
+            statuses[article.id] = STATUS_PENDING_AI
+
+    top_n = setting("NEWS_TOP_N", 0)
+    for items in passing.values():
+        items.sort(key=lambda it: news_rank_score(it, ctx.now), reverse=True)
+        for rank, it in enumerate(items):
+            statuses[it.article.id] = STATUS_NEXT if rank < top_n else STATUS_READY
+    return statuses
 
 
 # ── ALERT RULES (in order) ───────────────────────────────────────────────────

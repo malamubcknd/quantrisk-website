@@ -238,6 +238,12 @@ export interface SoWhatAnalysis {
 
 export interface NewsArticle {
   id: string;
+  /** Email digest status: next (goes out on the next run) | ready (queued) | pending_ai | held | null */
+  emailStatus?: NewsEmailStatus | null;
+  /** true when the email digest is holding this article back, waiting for the AI */
+  emailPending?: boolean;
+  /** true when a user put this article on hold (never emailed until released) */
+  emailHeld?: boolean;
   url: string;
   title: string;
   summary?: string | null;  // AI Summary
@@ -285,6 +291,8 @@ export async function fetchNews(params: {
   dateTo?: string;
   limit?: number;
   offset?: number;
+  /** ready | pending_ai | held — only articles with that email digest status */
+  emailStatus?: NewsEmailFilter;
 } = {}): Promise<NewsArticle[]> {
   const qs = new URLSearchParams();
   if (params.category) qs.set('category', params.category);
@@ -294,7 +302,36 @@ export async function fetchNews(params: {
   if (params.dateTo)   qs.set('date_to', params.dateTo);
   if (params.limit)    qs.set('limit',    String(params.limit));
   if (params.offset)   qs.set('offset',   String(params.offset));
+  if (params.emailStatus) qs.set('email_status', params.emailStatus);
   return apiFetch<NewsArticle[]>(`/api/news?${qs}`);
+}
+
+export type NewsEmailStatus = 'next' | 'ready' | 'pending_ai' | 'held';
+export type NewsEmailFilter = 'ready' | 'pending_ai' | 'held';
+
+export interface NewsEmailCounts {
+  /** passes every rule, only waiting for the digest to send it */
+  ready: number;
+  /** of those, how many go out on the next digest run (top NEWS_TOP_N per category) */
+  next: number;
+  pendingAi: number;
+  held: number;
+}
+
+export async function fetchNewsEmailCounts(): Promise<NewsEmailCounts> {
+  return apiFetch<NewsEmailCounts>('/api/news/email-status/counts');
+}
+
+/** Hold (true) or release (false) an article from the email digest. */
+export async function setNewsEmailHold(
+  articleId: string,
+  hold: boolean,
+): Promise<{ articleId: string; held: boolean; heldBy: string | null; heldAt: string | null }> {
+  return apiFetch(`/api/news/${encodeURIComponent(articleId)}/email-hold`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hold }),
+  });
 }
 
 export async function fetchNewsArticle(id: string): Promise<NewsArticle> {

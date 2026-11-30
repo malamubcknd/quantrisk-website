@@ -2,7 +2,9 @@
 
 
 from __future__ import annotations
-from fastapi import APIRouter, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
+from pydantic import BaseModel
+from ..core.security import get_current_user
 from datetime import date, datetime, timezone, timedelta
 from dateutil.relativedelta import relativedelta
 import random
@@ -476,16 +478,47 @@ def list_news(
     date_to: date | None = None,
     limit: int = 30,
     offset: int = 0,
+    email_status: str | None = None,
+    pending_ai: bool = False,
 ):
-    """Paginated list of scraped articles with NLP risk scores."""
+    """
+    Paginated list of scraped articles with NLP risk scores.
+    Every row carries `emailStatus` (next | ready | pending_ai | held | null).
+    email_status filters the list:
+        ready       passes every email rule, only waiting for the digest to send it
+                    (`next` = in the top NEWS_TOP_N, goes out on the next run)
+        pending_ai  passes the rules but still waiting for the AI summary
+        held        put on hold by a user (never emailed until released)
+    pending_ai=true is kept as an alias of email_status=pending_ai.
+    """
     from ..models.database import SessionLocal
     from ..services.news_service import list_news as _list_news
+    from ..services import email_rules as er
+
+    if pending_ai and not email_status:
+        email_status = "pending_ai"
+    wanted = {
+        "ready": {er.STATUS_NEXT, er.STATUS_READY},
+        "pending_ai": {er.STATUS_PENDING_AI},
+        "held": {er.STATUS_HELD},
+    }.get((email_status or "").lower())
+    if email_status and wanted is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="email_status must be ready, pending_ai or held")
 
     with SessionLocal() as db:
-        return _list_news(
+        statuses = er.news_email_statuses(db)
+        ids = {aid for aid, st in statuses.items() if st in wanted} if wanted else None
+        rows = _list_news(
             db, category=category, source=source, keyword=q,
             date_from=date_from, date_to=date_to, limit=limit, offset=offset,
+            article_ids=ids,
         )
+        for row in rows:
+            row["emailStatus"] = statuses.get(row["id"])
+            row["emailHeld"] = row["emailStatus"] == er.STATUS_HELD
+            row["emailPending"] = row["emailStatus"] == er.STATUS_PENDING_AI
+        return rows
 
 
 # ← CHANGED: now accepts filters and passes them to get_news_summary
@@ -501,6 +534,58 @@ def news_summary(
 
     with SessionLocal() as db:
         return get_news_summary(db, date_from=date_from, date_to=date_to, keyword=q)
+
+
+@router.get("/news/email-status/counts")
+def news_email_status_counts():
+    """Counts for the News Feed email-status filters."""
+    from ..models.database import SessionLocal
+    from ..services import email_rules as er
+
+    with SessionLocal() as db:
+        statuses = list(er.news_email_statuses(db).values())
+    return {
+        "ready": sum(s in (er.STATUS_NEXT, er.STATUS_READY) for s in statuses),
+        "next": statuses.count(er.STATUS_NEXT),
+        "pendingAi": statuses.count(er.STATUS_PENDING_AI),
+        "held": statuses.count(er.STATUS_HELD),
+    }
+
+
+@router.get("/news/pending-ai/count")
+def news_pending_ai_count():
+    """How many articles the email digest is holding back waiting for the AI."""
+    return {"count": news_email_status_counts()["pendingAi"]}
+
+
+class EmailHoldBody(BaseModel):
+    hold: bool
+
+
+@router.put("/news/{article_id}/email-hold")
+def set_news_email_hold(article_id: str, body: EmailHoldBody, user: dict = Depends(get_current_user)):
+    """Hold (hold=true) or release (hold=false) an article from the email digest."""
+    from fastapi import HTTPException
+    from ..models.database import SessionLocal
+    from ..models.article import Article
+    from ..models.email_hold import EmailHold
+
+    with SessionLocal() as db:
+        if db.get(Article, article_id) is None:
+            raise HTTPException(status_code=404, detail=f"Article {article_id} not found")
+        row = db.get(EmailHold, article_id)
+        if body.hold and row is None:
+            db.add(EmailHold(article_id=article_id, held_by=user.get("email") or user.get("sub")))
+        elif not body.hold and row is not None:
+            db.delete(row)
+        db.commit()
+        row = db.get(EmailHold, article_id)
+        return {
+            "articleId": article_id,
+            "held": row is not None,
+            "heldBy": row.held_by if row else None,
+            "heldAt": row.held_at.isoformat() if row and row.held_at else None,
+        }
 
 
 @router.get("/news/{article_id}")

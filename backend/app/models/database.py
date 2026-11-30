@@ -44,4 +44,5 @@ def init_db():
     from . import article, risk_score, alert  # noqa: F401 — registers models
     from . import board_brief  # noqa: F401
     from . import scenario_builder  # noqa: F401  ← ADD THIS LINE
+    from . import email_hold  # noqa: F401  (News Feed 'hold from email' marks)
     Base.metadata.create_all(bind=engine)

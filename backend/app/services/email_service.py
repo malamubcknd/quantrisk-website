@@ -915,6 +915,61 @@ def preview_email(subject: str, html_body: str) -> str:
     return path
 
 
+def _account_address(account) -> str:
+    for attr in ("SmtpAddress", "DisplayName", "UserName"):
+        try:
+            value = getattr(account, attr) or ""
+            if value:
+                return str(value)
+        except Exception:  # noqa: BLE001 - some account types do not expose every property
+            continue
+    return ""
+
+
+def _apply_sender(outlook, mail, sender: str, verbose: bool = True) -> None:
+    """
+    Make the email come FROM `sender` instead of the default Outlook account.
+
+    1. If `sender` is a full account in the Outlook profile (File > Account Settings),
+       use SendUsingAccount. A plain `mail.SendUsingAccount = acc` is silently ignored by
+       pywin32 on many machines, so the property is set through the raw COM call
+       (DISPID 64209) and read back to confirm.
+    2. Otherwise (typical for a shared mailbox such as BRMCompliance@mtn.com that is
+       only opened alongside your own mailbox) send ON BEHALF of it with
+       SentOnBehalfOfName. Recipients then see BRMCompliance as the sender, provided
+       your account has "Send As" (or "Send on Behalf") rights on that mailbox.
+    """
+    wanted = sender.lower()
+    accounts = []
+    try:
+        accounts = list(outlook.Session.Accounts)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[OUTLOOK] Could not list Outlook accounts: {exc}")
+
+    matched = next((a for a in accounts if _account_address(a).lower() == wanted), None)
+
+    if matched is not None:
+        try:
+            mail._oleobj_.Invoke(*(64209, 0, 8, 0, matched))  # SendUsingAccount (pywin32 workaround)
+        except Exception:  # noqa: BLE001
+            mail.SendUsingAccount = matched
+        try:
+            applied = _account_address(mail.SendUsingAccount).lower() == wanted
+        except Exception:  # noqa: BLE001
+            applied = False
+        if applied:
+            if verbose:
+                logger.info(f"[OUTLOOK] Sending from account: {sender}")
+            return
+        logger.warning(f"[OUTLOOK] Outlook ignored SendUsingAccount for {sender}; sending on behalf instead.")
+
+    # Shared mailbox / delegate: send on behalf of the mailbox
+    mail.SentOnBehalfOfName = sender
+    if verbose:
+        known = ", ".join(_account_address(a) for a in accounts) or "none"
+        logger.info(f"[OUTLOOK] Sending on behalf of: {sender} (Outlook accounts found: {known})")
+
+
 def send_email(subject: str, html_body: str, to: list[str], cc: list[str] | None = None, preview: bool = False) -> bool:
     from ..config.email_config import SEND_EMAILS, VERBOSE, SENDER_EMAIL
 
@@ -940,20 +995,9 @@ def send_email(subject: str, html_body: str, to: list[str], cc: list[str] | None
         if cc:
             mail.CC = ";".join(cc)
 
-        # Explicit Sender selection
+        # Explicit sender selection (works for a second account OR a shared mailbox)
         if SENDER_EMAIL and SENDER_EMAIL.strip():
-            matched_account = None
-            for account in outlook.Session.Accounts:
-                if account.SmtpAddress.lower() == SENDER_EMAIL.strip().lower():
-                    matched_account = account
-                    break
-
-            if matched_account:
-                mail.SendUsingAccount = matched_account
-                if VERBOSE:
-                    logger.info(f"[OUTLOOK] Forcing sender account: {matched_account.SmtpAddress}")
-            else:
-                logger.warning(f"[OUTLOOK] Could not find account matching SENDER_EMAIL: {SENDER_EMAIL}. Using default profile.")
+            _apply_sender(outlook, mail, SENDER_EMAIL.strip(), VERBOSE)
 
         mail.Send()
         if VERBOSE:

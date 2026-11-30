@@ -125,8 +125,7 @@ def fill_missing_ai_content(limit: int = 60, source: str = "backfill") -> int:
     Progress is written to app/logs/ai_summarizer.log and app/logs/ai_status.json.
     """
     if not llm_client.is_available():
-        ai_activity_log.record_run_start(source, 0, 0, limit)
-        ai_activity_log.record_run_end(0, 0, 0, "AI unavailable (no provider configured, or all paused)")
+        ai_activity_log.record_run_skipped(source, "AI unavailable (no provider configured, or paused after an error) - articles stay queued")
         return 0
     if not _FILL_LOCK.acquire(blocking=False):
         return 0  # another run is already in progress
