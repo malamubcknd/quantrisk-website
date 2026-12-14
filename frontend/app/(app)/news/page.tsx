@@ -438,7 +438,7 @@ function ArticleCard({
           )}
 
           {/* Named Entities */}
-          {article.entities && Object.values(article.entities).some((arr: any) => arr?.length > 0) && (
+          {article.entities && Object.values(article.entities).some((arr: string[] | undefined) => (arr?.length ?? 0) > 0) && (
             <div className="space-y-2">
               <p className="text-xs font-mono uppercase tracking-widest text-on-surface-variant flex items-center gap-1.5">
                 <Tag className="w-3 h-3" /> Named Entities

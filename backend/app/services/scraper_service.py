@@ -531,6 +531,41 @@ def is_relevant_for_mtn_ghana(article: dict) -> bool:
     text = f"{article.get('title', '')} {article.get('body', '')}".casefold()
     return any(re.search(pattern, text) for pattern in NAIRAMETRICS_RELEVANCE_PATTERNS)
 
+
+# NEWS SOURCES
+# 1. Joy FM
+# 2. Citi FM
+# 3. Modern Ghana
+# 4. GhanaWeb
+# 5. Graphic Online
+# 6. Ghana Business News
+# 7. Pulse Ghana
+# 8. TechCabal
+# 9. Disrupt Africa
+# 10. BBC Africa
+# 11. The Africa Report
+# 12. Google News – MTN Ghana
+# 13. Google News – Ghana Telecom
+# 14. Google News – MoMo Ghana
+# 15. African Business
+# 16. CNBC Africa
+# 17. Nairametrics
+# 18. Data Protection Commission
+# 19. National Communications Authority
+# 20. National Identification Authority
+# 21. Ministry of Communications, Digital Technology & Innovations
+# 22. Ghana Telecom Chamber
+# 23. Securities and Exchange Commission
+# 24. Ghana Revenue Authority
+# 25. Environmental Protection Authority
+# 26. National Insurance Commission
+# 27. Cyber Security Authority
+# 28. National Information Technology Agency
+# 29. Office of the Registrar of Companies
+# 30. Ghana Investment Fund for Electronic Communications
+# 31. Ghana Investment Promotion Centre
+
+
 # ── Source registry ───────────────────────────────────────────────────────────
 
 RSS_SOURCES = [

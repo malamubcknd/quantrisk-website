@@ -261,7 +261,7 @@ import {
   LayoutDashboard, List, Calendar, CalendarDays, LineChart,
   FileText, FlaskConical, GitCompare, ActivitySquare,
   Settings, HelpCircle, Dices, Zap, Newspaper, Bell, TrendingUp, Brain, 
-  BriefcaseBusiness, User as UserIcon, Tv
+  BriefcaseBusiness, User as UserIcon, Tv, Radar
 } from 'lucide-react';
 
 interface NavItem {
@@ -311,6 +311,7 @@ const NAV_ITEMS: NavGroup[] = [
     items: [
       { href: '/news',          label: 'News Feed',       icon: Newspaper,  badge: 'LIVE' },
       { href: '/alerts',        label: 'Risk Alerts',     icon: Bell,       badge: 'LIVE' },
+      { href: '/emerging-risk', label: 'Emerging Risk',   icon: Radar,      badge: 'NEW'  },
       //{ href: '/economics',     label: 'Ghana Macro',     icon: TrendingUp, badge: 'WB'   },
      // { href: '/intelligence',  label: 'Daily Briefing',  icon: Brain,      badge: 'LLM'  },
       { href: '/tv',            label: 'TV Broadcast',    icon: Tv,         badge: 'AUTO' },

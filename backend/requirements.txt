@@ -19,3 +19,4 @@ beautifulsoup4
 spacy
 transformers
 torch
+reportlab>=4.0,<4.3

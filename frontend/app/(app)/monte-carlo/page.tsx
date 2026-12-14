@@ -617,7 +617,7 @@ export default function MonteCarloPage() {
                 <Info className="w-4 h-4 text-on-surface-variant shrink-0 mt-0.5" />
                 <p className="font-sans text-[10px] text-on-surface-variant leading-relaxed">
                   <strong className="text-on-surface">Reading this report:</strong> P05 is your key risk metric — only 5% of simulated outcomes
-                  fall below it, making it the statistical equivalent of a "stress floor." The IQR band (P25–P75) shows where half of all
+                  fall below it, making it the statistical equivalent of a &ldquo;stress floor.&rdquo; The IQR band (P25–P75) shows where half of all
                   outcomes are expected to land. Std deviation measures how much outcomes vary; a higher value signals greater uncertainty in that KPI.
                   Results are sensitive to the uncertainty band and severity multiplier — re-run with different settings to stress-test your assumptions.
                 </p>

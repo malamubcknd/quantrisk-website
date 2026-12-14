@@ -128,7 +128,8 @@ export default function TvPage() {
   }, []);
 
   useEffect(() => {
-    loadData(days);
+    const timer = window.setTimeout(() => void loadData(days), 0);
+    return () => window.clearTimeout(timer);
   }, [days, loadData]);
 
   // Digital clock update

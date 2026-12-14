@@ -29,12 +29,11 @@ export function createChart(
   // Normalize horizontalBar to standard bar if needed
   const chartType = type === 'horizontalBar' ? 'bar' : type;
 
-  // Cast as any to satisfy Chart.js constructor types cleanly
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // Cast to the constructor's own config type (our wrapper accepts a looser shape)
   const chart = new Chart(ctx, {
     ...config,
     type: chartType,
-  } as any);
+  } as unknown as ConstructorParameters<typeof Chart>[1]);
 
   return chart as unknown as ChartInstance;
 }

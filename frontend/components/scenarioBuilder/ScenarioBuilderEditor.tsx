@@ -4035,7 +4035,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import {
   ArrowLeft, Save, Play, Plus, Trash2, GripVertical, CheckCircle,
   AlertTriangle, ChevronDown, ChevronRight, Info, Variable,
@@ -6071,7 +6071,11 @@ export function ScenarioBuilderEditor({ configId, onBack }: { configId: number; 
   const savePayloadJson = useMemo(() => JSON.stringify(savePayload), [savePayload]);
 
   const latestRef = useRef<{ json: string; payload: SavePayload } | null>(null);
-  latestRef.current = { json: savePayloadJson, payload: savePayload };
+  // Keep the ref pointing at the latest payload (updated after each commit, before
+  // any timer or click handler can read it)
+  useLayoutEffect(() => {
+    latestRef.current = { json: savePayloadJson, payload: savePayload };
+  }, [savePayloadJson, savePayload]);
 
   const lastSavedRef = useRef<string | null>(null);
   const savingRef = useRef(false);

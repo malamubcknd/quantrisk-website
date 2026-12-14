@@ -644,7 +644,7 @@ export async function fetchTvSlideshow(days: number = 10): Promise<TvSlideshowDa
     Other:       { news: [], alerts: [] },
   };
 
-  allNews.forEach((item: any) => {
+  allNews.forEach((item: NewsArticle) => {
     const itemDate = new Date(item.publishedAt || item.scrapedAt || 0).getTime();
     if (itemDate >= cutoffTime || days >= 30) {
       const rawCat = item.category ? String(item.category).trim() : 'Other';
@@ -668,7 +668,7 @@ export async function fetchTvSlideshow(days: number = 10): Promise<TvSlideshowDa
     }
   });
 
-  allAlerts.forEach((item: any) => {
+  allAlerts.forEach((item: NewsAlert) => {
     const itemDate = new Date(item.createdAt || 0).getTime();
     if (itemDate >= cutoffTime || days >= 30) {
       const rawCat = item.category ? String(item.category).trim() : 'Other';

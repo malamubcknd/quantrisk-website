@@ -173,7 +173,7 @@ export function FFWaterfallChart({ title, data, className = '' }: Props) {
             const bottomY = yScale(bar.barBottom);
             const h = Math.max(bottomY - topY, 1);
 
-            let fill = bar.type === 'base'
+            const fill = bar.type === 'base'
               ? '#F5C518'
               : bar.type === 'subtotal'
                 ? '#3B82F6'

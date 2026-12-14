@@ -155,7 +155,7 @@ export function FFScenarioInputs({ value, onChange }: Props) {
   const toggle = (id: string) => setExpanded(prev => ({ ...prev, [id]: !prev[id] }));
 
   const handleFieldChange = (scenarioId: string, fieldKey: string, fieldValue: number) => {
-    const current = (value as unknown as Record<string, Record<string, any>>)[scenarioId];
+    const current = (value as unknown as Record<string, Record<string, number | undefined>>)[scenarioId];
     onChange({
       ...value,
       [scenarioId]: { ...current, [fieldKey]: fieldValue },
@@ -184,7 +184,7 @@ export function FFScenarioInputs({ value, onChange }: Props) {
                 const meta = SCENARIO_META[id];
                 const isOpen = expanded[id] ?? false;
                 const fields = SCENARIO_FIELDS[id] ?? [];
-                const scenarioData = (value as unknown as Record<string, Record<string, any>>)[id] ?? {};
+                const scenarioData = (value as unknown as Record<string, Record<string, number | undefined>>)[id] ?? {};
 
                 return (
                   <div key={id} className="rounded-lg border border-outline/15 bg-[#1A1A1A]/60 overflow-hidden">

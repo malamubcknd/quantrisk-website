@@ -53,9 +53,9 @@ export default function ReversePage() {
               What is Reverse Stress Testing?
             </p>
             <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-              In a normal stress test you pick a scenario and ask <em>"how bad would things get?"</em>{' '}
+              In a normal stress test you pick a scenario and ask <em>&ldquo;how bad would things get?&rdquo;</em>{' '}
               Reverse stress testing flips the question: you define an unacceptable outcome first —
-              for example <em>"Revenue drops below GHS 8 billion"</em> — and the solver works backwards
+              for example <em>&ldquo;Revenue drops below GHS 8 billion&rdquo;</em> — and the solver works backwards
               to find the exact scenario severity that would cause it. This is essential for
               identifying hidden failure points before a crisis occurs.
             </p>

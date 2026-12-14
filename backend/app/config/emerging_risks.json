@@ -1,0 +1,276 @@
+{
+  "_help": "MTN Ghana EMERGING RISK register used by the Emerging Risk page and PDF newsletter. Edit areas, ratings, Google News queries and trigger events here - no code changes needed. See EMERGING_RISK.md. Baseline ratings are ONLY changed here by the risk team; the system never overwrites them.",
+
+  "settings": {
+    "lookback_days": 7,
+    "relevance_threshold": 60,
+    "max_results_per_query": 25,
+    "query_delay_seconds": 1.5,
+    "max_ai_calls_per_scan": 80,
+    "title_similarity_threshold": 0.9,
+    "trend_upward_pct": 25,
+    "trend_downward_pct": 25,
+    "trend_min_change": 2,
+    "trigger_weight": 2,
+    "fast_velocity_min_articles": 3,
+    "same_story_auto": 0.6,
+    "same_story_check": 0.2,
+    "same_story_window_days": 14,
+    "max_same_story_ai_checks": 40
+  },
+
+  "velocity_legend": {
+    "Fast": "could materialise within 9 months",
+    "Moderate": "could materialise within 9 to 24 months"
+  },
+
+  "risk_areas": [
+    {
+      "id": "ER1",
+      "name": "National elections / political stability",
+      "short_label": "Elections & stability",
+      "baseline_rating": "High",
+      "baseline_velocity": "Fast",
+      "baseline_trend": "no_change",
+      "key_concerns": "Civil disruptions around elections",
+      "ai_guidance": "Only Ghana's own elections, politics and civil stability count. Elections or violence in other countries (e.g. Nigeria, Kenya) are NOT relevant unless the article explains a direct effect on Ghana.",
+      "queries": [
+        {"q": "Ghana election violence OR unrest OR protest", "region": "GH"},
+        {"q": "Ghana Electoral Commission dispute", "region": "GH"},
+        {"q": "Ghana political tension demonstration", "region": "GH"},
+        {"q": "Ghana internet shutdown OR curfew", "region": "GH"},
+        {"q": "Ghana by-election clashes", "region": "GH"}
+      ],
+      "triggers": [
+        {"id": "ER1-T1", "label": "Election-related violence or civil unrest in Ghana",
+         "phrases": ["election violence", "post-election violence", "electoral violence", "civil unrest", "riot", "clashes"],
+         "context": ["ghana", "accra", "kumasi"]},
+        {"id": "ER1-T2", "label": "Curfew or state of emergency declared",
+         "phrases": ["curfew", "state of emergency"],
+         "context": ["ghana"]},
+        {"id": "ER1-T3", "label": "Government-ordered internet or telecom shutdown",
+         "phrases": ["internet shutdown", "network shutdown", "social media ban", "telecom shutdown"]},
+        {"id": "ER1-T4", "label": "Disputed election result or court challenge",
+         "phrases": ["disputed election", "election petition", "rejects election results", "contested results"],
+         "context": ["ghana"]},
+        {"id": "ER1-T5", "label": "Attack on telecom infrastructure or staff during protests",
+         "phrases": ["telecom mast vandalised", "mast destroyed", "attack on telecom", "attack on mtn"]}
+      ]
+    },
+    {
+      "id": "ER2",
+      "name": "Global and regional cybersecurity threats",
+      "short_label": "Cybersecurity",
+      "baseline_rating": "High",
+      "baseline_velocity": "Fast",
+      "baseline_trend": "no_change",
+      "key_concerns": "DDoS, supply-chain and social engineering attacks; identity theft; attacks on financial services",
+      "ai_guidance": "Cyber incidents anywhere count when they involve telecoms, mobile money, banks/financial services, or a technique likely to target MTN Ghana; Ghana and Africa incidents score highest.",
+      "queries": [
+        {"q": "Ghana cyber attack bank OR telco", "region": "GH"},
+        {"q": "Ghana Cyber Security Authority warning", "region": "GH"},
+        {"q": "mobile money fraud SIM swap Ghana", "region": "GH"},
+        {"q": "Africa telecom cyberattack ransomware", "region": "GLOBAL"},
+        {"q": "DDoS attack telecom operator", "region": "GLOBAL"},
+        {"q": "software supply chain attack", "region": "GLOBAL"}
+      ],
+      "triggers": [
+        {"id": "ER2-T1", "label": "Cyber attack on a Ghanaian bank or telco",
+         "phrases": ["cyber attack", "cyberattack", "hacked", "breach", "ransomware"],
+         "context": ["ghana bank", "ghana telecom", "mtn ghana", "telecel", "at ghana", "ghanaian bank", "ghana commercial bank", "ecobank ghana"]},
+        {"id": "ER2-T2", "label": "Major data breach exposing customer or identity data",
+         "phrases": ["data breach", "data leak", "customer data exposed", "identity theft"]},
+        {"id": "ER2-T3", "label": "Large DDoS or ransomware attack on a telecom operator",
+         "phrases": ["ddos", "ransomware"],
+         "context": ["telecom", "telco", "operator", "mobile network"]},
+        {"id": "ER2-T4", "label": "Software supply-chain compromise affecting telco vendors",
+         "phrases": ["supply chain attack", "supply-chain attack", "compromised update"]},
+        {"id": "ER2-T5", "label": "Surge in mobile-money / SIM-swap fraud",
+         "phrases": ["sim swap", "momo fraud", "mobile money fraud", "social engineering"]}
+      ]
+    },
+    {
+      "id": "ER3",
+      "name": "Generative AI and emerging technologies",
+      "short_label": "GenAI & emerging tech",
+      "baseline_rating": "Medium",
+      "baseline_velocity": "Moderate",
+      "baseline_trend": "no_change",
+      "key_concerns": "No AI strategy frustrating adoption; lost revenue and optimisation opportunities",
+      "ai_guidance": "Count AI and emerging-technology developments that affect telecom operators, competitors in Ghana, or Ghana's AI policy. General AI product news with no telecom or Ghana angle scores low.",
+      "queries": [
+        {"q": "Ghana artificial intelligence strategy policy", "region": "GH"},
+        {"q": "telecom operators generative AI Africa", "region": "GLOBAL"},
+        {"q": "AI regulation Africa telecom", "region": "GLOBAL"},
+        {"q": "Telecel OR AirtelTigo AI launch Ghana", "region": "GH"},
+        {"q": "generative AI telecom customer service", "region": "GLOBAL"}
+      ],
+      "triggers": [
+        {"id": "ER3-T1", "label": "Ghana publishes or adopts a national AI policy / regulation",
+         "phrases": ["ai policy", "ai strategy", "ai regulation", "artificial intelligence bill", "artificial intelligence policy"],
+         "context": ["ghana"]},
+        {"id": "ER3-T2", "label": "Competitor launches a GenAI product or service in Ghana",
+         "phrases": ["launches ai", "ai-powered", "generative ai", "ai assistant", "chatbot"],
+         "context": ["telecel", "airteltigo", "at ghana", "vodafone ghana"]},
+        {"id": "ER3-T3", "label": "Major telco announces large AI partnership or investment in Africa",
+         "phrases": ["ai partnership", "ai investment", "ai data centre", "ai data center"],
+         "context": ["africa", "telecom", "telco"]},
+        {"id": "ER3-T4", "label": "AI-enabled fraud or deepfake incident targeting telcos/banks",
+         "phrases": ["deepfake", "ai scam", "ai-generated fraud", "voice cloning"]}
+      ]
+    },
+    {
+      "id": "ER4",
+      "name": "Cloud concentration",
+      "short_label": "Cloud concentration",
+      "baseline_rating": "High",
+      "baseline_velocity": "Fast",
+      "baseline_trend": "upward",
+      "key_concerns": "Vendor lock-in, single points of failure; cyber attacks and data leakage from exposures",
+      "ai_guidance": "Count outages, lock-in, pricing or data-exposure events at major cloud providers (AWS, Azure, Google Cloud, Oracle, Cloudflare, CrowdStrike) and Ghana data-localisation rules.",
+      "queries": [
+        {"q": "AWS outage", "region": "GLOBAL"},
+        {"q": "Microsoft Azure outage", "region": "GLOBAL"},
+        {"q": "Google Cloud outage", "region": "GLOBAL"},
+        {"q": "cloud provider outage banks telecoms", "region": "GLOBAL"},
+        {"q": "cloud data leak misconfiguration exposed", "region": "GLOBAL"},
+        {"q": "Ghana data localisation cloud regulation", "region": "GH"}
+      ],
+      "triggers": [
+        {"id": "ER4-T1", "label": "Major AWS / Azure / Google Cloud outage",
+         "phrases": ["outage", "service disruption", "went down", "downtime"],
+         "context": ["aws", "amazon web services", "azure", "microsoft cloud", "google cloud", "cloudflare", "crowdstrike"]},
+        {"id": "ER4-T2", "label": "Data leak from a misconfigured cloud environment",
+         "phrases": ["misconfigured", "exposed database", "unsecured bucket", "cloud data leak"]},
+        {"id": "ER4-T3", "label": "New data-localisation or cloud regulation in Ghana",
+         "phrases": ["data localisation", "data localization", "cloud policy", "data sovereignty"],
+         "context": ["ghana"]},
+        {"id": "ER4-T4", "label": "Cloud provider price increase or exit affecting customers",
+         "phrases": ["price increase", "pricing change", "exits market", "ends support"],
+         "context": ["aws", "azure", "google cloud", "oracle cloud"]}
+      ]
+    },
+    {
+      "id": "ER5",
+      "name": "User experience in digital services",
+      "short_label": "Digital user experience",
+      "baseline_rating": "Medium",
+      "baseline_velocity": "Moderate",
+      "baseline_trend": "no_change",
+      "key_concerns": "Customer dissatisfaction and churn; data leakage and revenue loss from vulnerable solutions",
+      "ai_guidance": "Only the experience of customers using digital services in Ghana (MTN, MoMo, competitors, banks): outages, complaints, regulator action on service quality, app security flaws.",
+      "queries": [
+        {"q": "MTN Ghana app MoMo customers complain", "region": "GH"},
+        {"q": "MoMo outage Ghana", "region": "GH"},
+        {"q": "Ghana mobile money service downtime", "region": "GH"},
+        {"q": "Ghana digital banking app complaints", "region": "GH"},
+        {"q": "NCA quality of service Ghana", "region": "GH"}
+      ],
+      "triggers": [
+        {"id": "ER5-T1", "label": "MoMo / MTN app outage affecting customers",
+         "phrases": ["outage", "downtime", "service disruption", "not working", "glitch"],
+         "context": ["momo", "mobile money", "mtn app", "mymtn"]},
+        {"id": "ER5-T2", "label": "Regulator (NCA/BoG) sanctions, fines or orders over service quality",
+         "phrases": ["sanction", "sanctions", "fined", "penalty", "quality of service", "compensate", "compensation", "directs", "directive", "ordered to"],
+         "context": ["nca", "national communications authority", "bank of ghana"]},
+        {"id": "ER5-T3", "label": "Widespread customer complaints or boycott campaign",
+         "phrases": ["customers complain", "boycott", "public outcry", "petition"],
+         "context": ["mtn", "momo", "telecel", "airteltigo"]},
+        {"id": "ER5-T4", "label": "Security flaw found in a digital service app",
+         "phrases": ["vulnerability", "security flaw", "exploited", "app breach"]}
+      ]
+    },
+    {
+      "id": "ER6",
+      "name": "Talent requirements",
+      "short_label": "Talent",
+      "baseline_rating": "Medium",
+      "baseline_velocity": "Fast",
+      "baseline_trend": "no_change",
+      "key_concerns": "Skill gaps; difficulty attracting, acquiring and retaining talent",
+      "ai_guidance": "Only talent and skills issues relevant to Ghana or African telecom/tech employers.",
+      "queries": [
+        {"q": "Ghana tech talent shortage", "region": "GH"},
+        {"q": "Ghana brain drain skilled workers", "region": "GH"},
+        {"q": "Africa tech skills gap telecoms", "region": "GLOBAL"},
+        {"q": "Ghana telecom staff strike OR layoffs", "region": "GH"},
+        {"q": "big tech hiring Africa engineers", "region": "GLOBAL"}
+      ],
+      "triggers": [
+        {"id": "ER6-T1", "label": "Large tech employer opens a hub in Ghana / West Africa (talent competition)",
+         "phrases": ["opens office", "engineering hub", "tech hub", "development centre", "development center"],
+         "context": ["ghana", "accra", "west africa"]},
+        {"id": "ER6-T2", "label": "Report of accelerating skilled-worker emigration from Ghana",
+         "phrases": ["brain drain", "japa", "emigration", "leaving the country"],
+         "context": ["ghana"]},
+        {"id": "ER6-T3", "label": "Industrial action or major layoffs in the Ghana telecom sector",
+         "phrases": ["strike", "industrial action", "layoffs", "redundancies"],
+         "context": ["telecom", "telco", "mtn", "telecel", "airteltigo"]},
+        {"id": "ER6-T4", "label": "New labour, tax or immigration rules affecting skilled hiring",
+         "phrases": ["work permit", "labour law", "labor law", "expatriate quota"],
+         "context": ["ghana"]}
+      ]
+    },
+    {
+      "id": "ER7",
+      "name": "Introduction of e-Cedi by Bank of Ghana",
+      "short_label": "e-Cedi",
+      "baseline_rating": "High",
+      "baseline_velocity": "Fast",
+      "baseline_trend": "new",
+      "key_concerns": "e-Cedi threatening market share and revenue (incl. MoMo); new regulations supporting e-Cedi",
+      "ai_guidance": "Only the e-Cedi / CBDC and Bank of Ghana rules on e-money and mobile money. Other countries' CBDCs count only if the article links them to Ghana or African mobile money.",
+      "queries": [
+        {"q": "eCedi Bank of Ghana", "region": "GH"},
+        {"q": "e-Cedi launch", "region": "GH"},
+        {"q": "Ghana central bank digital currency", "region": "GH"},
+        {"q": "Bank of Ghana mobile money regulation", "region": "GH"},
+        {"q": "CBDC Africa mobile money impact", "region": "GLOBAL"}
+      ],
+      "triggers": [
+        {"id": "ER7-T1", "label": "BoG announces e-Cedi launch date or roll-out phase",
+         "phrases": ["launch", "roll out", "rollout", "pilot", "go live", "go-live"],
+         "context": ["ecedi", "e-cedi", "digital cedi"]},
+        {"id": "ER7-T2", "label": "New e-money / e-Cedi regulation or directive",
+         "phrases": ["regulation", "directive", "guidelines", "act", "bill"],
+         "context": ["ecedi", "e-cedi", "e-money", "electronic money", "mobile money"]},
+        {"id": "ER7-T3", "label": "Banks or fintechs partner with BoG on e-Cedi distribution",
+         "phrases": ["partner", "partnership", "selected", "onboard"],
+         "context": ["ecedi", "e-cedi", "digital cedi"]},
+        {"id": "ER7-T4", "label": "Changes to MoMo fees, levies or interoperability rules",
+         "phrases": ["e-levy", "momo fees", "mobile money fees", "interoperability"],
+         "context": ["bank of ghana", "bog", "government", "ghana"]}
+      ]
+    },
+    {
+      "id": "ER8",
+      "name": "Fallout from China–USA tensions",
+      "short_label": "China–USA tensions",
+      "baseline_rating": "Medium",
+      "baseline_velocity": "Moderate",
+      "baseline_trend": "no_change",
+      "key_concerns": "Exposure to Chinese espionage; political coercion to choose between USA and China (e.g. vendors like Huawei)",
+      "ai_guidance": "Count US-China tensions that affect telecom vendors (Huawei, ZTE), network security/espionage, sanctions or trade measures relevant to operators in Africa.",
+      "queries": [
+        {"q": "Huawei sanctions Africa telecom", "region": "GLOBAL"},
+        {"q": "US China tech war telecom equipment", "region": "GLOBAL"},
+        {"q": "Chinese espionage telecom network", "region": "GLOBAL"},
+        {"q": "Ghana China US relations technology", "region": "GH"},
+        {"q": "rip and replace Huawei ZTE", "region": "GLOBAL"}
+      ],
+      "triggers": [
+        {"id": "ER8-T1", "label": "New US sanctions or export controls on Huawei / ZTE / Chinese tech",
+         "phrases": ["sanction", "export control", "entity list", "ban"],
+         "context": ["huawei", "zte", "chinese tech", "chinese telecom"]},
+        {"id": "ER8-T2", "label": "Espionage allegation involving telecom equipment or networks",
+         "phrases": ["espionage", "spying", "backdoor", "salt typhoon"]},
+        {"id": "ER8-T3", "label": "Pressure on African governments/operators to drop Chinese vendors",
+         "phrases": ["rip and replace", "drop huawei", "remove huawei", "choose between"],
+         "context": ["africa", "ghana", "operator", "government"]},
+        {"id": "ER8-T4", "label": "Tariffs or trade measures raising network equipment / device costs",
+         "phrases": ["tariff", "trade war", "import duty"],
+         "context": ["telecom equipment", "smartphone", "network equipment", "semiconductor"]}
+      ]
+    }
+  ]
+}

@@ -527,7 +527,10 @@ export default function ScenarioBuilderPage() {
     }
   }, []);
 
-  useEffect(() => { loadConfigs(); }, [loadConfigs]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadConfigs(), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadConfigs]);
 
   const startCreate = useCallback(() => {
     setNewName(`FY${new Date().getFullYear()} Scenario Analysis`);

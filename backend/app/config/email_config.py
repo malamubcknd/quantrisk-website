@@ -47,10 +47,10 @@ NEWS_RECIPIENTS = {
 }
  
 NEWS_MIN_MTN_RELEVANCE = 0.80
-NEWS_TOP_N = 1  # Top 2 per category (recency + relevance + severity)
+NEWS_TOP_N = 2  # Top 2 per category (recency + relevance + severity)
  
 # Max age cutoff for sending news or alerts (any items older than this are skipped)
-MAX_AGE_DAYS = 5
+MAX_AGE_DAYS = 3
  
  
 # ── 3. RISK ALERT NOTIFICATION RECIPIENTS ──────────────────────────────────────
@@ -74,16 +74,16 @@ ALERT_TIERS_TO_SEND = ["Warning", "Critical"]
  
 # ── 4. HEAD OF ALL RISKS RECIPIENTS (CONSOLIDATED RECIPIENT) ───────────────────
 # Receives aggregated news and alerts from all categories in a clean consolidated layout.
-HEAD_OF_RISKS_RECIPIENTS = {
-    "to":  ["Boaz.Owiredu@mtn.com","Kukua.AwoPratt@mtn.com","Joseph.Dogbe@mtn.com","Emmanuel.Nikoi@mtn.com","Foster.Kplomdo@mtn.com"
-            ,"Benjamin.Kpodo@mtn.com","Kwodwo.Filson@mtn.com","Anthony.Takyi@mtn.com","Raynolds.Darkwah@mtn.com","Abena.AsantewaaSakyi@mtn.com","Vera.Amaning-Kwarteng@mtn.com"
-            ,"Glory.Dzramedo@mtn.com","Dickson.Agalga@mtn.com","Linda.Asamoah@mtn.com"],
-    "cc":  ["Risk_Compliance.GH@mtn.com"],
-}
 # HEAD_OF_RISKS_RECIPIENTS = {
-#     "to":  ["marvin.alamu@mtn.com"],
-#     "cc":  [],
+#     "to":  ["Boaz.Owiredu@mtn.com","Kukua.AwoPratt@mtn.com","Joseph.Dogbe@mtn.com","Emmanuel.Nikoi@mtn.com","Foster.Kplomdo@mtn.com"
+#             ,"Benjamin.Kpodo@mtn.com","Kwodwo.Filson@mtn.com","Anthony.Takyi@mtn.com","Raynolds.Darkwah@mtn.com","Abena.AsantewaaSakyi@mtn.com","Vera.Amaning-Kwarteng@mtn.com"
+#             ,"Glory.Dzramedo@mtn.com","Dickson.Agalga@mtn.com","Linda.Asamoah@mtn.com"],
+#     "cc":  ["Risk_Compliance.GH@mtn.com"],
 # }
+HEAD_OF_RISKS_RECIPIENTS = {
+    "to":  ["marvin.alamu@mtn.com"],
+    "cc":  [],
+}
  
 # ── 5. CATCHY SUBJECT LINES ───────────────────────────────────────────────────
 EMAIL_SUBJECT_NEWS  = "🔍 MTN QuantRisk — {category} - Daily Intelligence Briefing"

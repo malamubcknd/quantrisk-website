@@ -43,6 +43,7 @@ export const ROLE_PERMISSIONS: Record<Role, string[]> = {
     '/intelligence',
     '/alerts',
     '/news',
+    '/emerging-risk',
     '/settings',
     '/help',
   ],

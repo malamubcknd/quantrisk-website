@@ -709,7 +709,8 @@ export default function AlertsPage() {
   }, []);
  
   useEffect(() => {
-    loadData(tierFilter, showAcked);
+    const timer = window.setTimeout(() => void loadData(tierFilter, showAcked), 0);
+    return () => window.clearTimeout(timer);
   }, [loadData, tierFilter, showAcked]);
  
   async function handleAcknowledge(alertId: string) {

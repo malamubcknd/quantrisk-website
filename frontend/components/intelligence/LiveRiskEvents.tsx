@@ -107,11 +107,15 @@ export function LiveRiskEvents({ category, label, limit = 5, className = '' }: L
   const [loading,  setLoading]  = useState(true);
 
   useEffect(() => {
-    setLoading(true);
-    fetchNews({ category, limit })
-      .then(setArticles)
-      .catch(() => setArticles([]))
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      fetchNews({ category, limit })
+        .then(rows => { if (!cancelled) setArticles(rows); })
+        .catch(() => { if (!cancelled) setArticles([]); })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }, 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [category, limit]);
 
   const cat = category ? RISK_CAT_META[category] : null;

@@ -16,7 +16,11 @@ export default function LoginPage() {
       credentials: 'The email or password is incorrect.',
       expired: 'Your session has expired. Please sign in again.',
     };
-    setError(code ? messages[code] ?? 'Unable to sign in. Please try again.' : null);
+    const timer = window.setTimeout(
+      () => setError(code ? messages[code] ?? 'Unable to sign in. Please try again.' : null),
+      0,
+    );
+    return () => window.clearTimeout(timer);
   }, []);
 
   return (

@@ -93,6 +93,29 @@ async def lifespan(app: FastAPI):
             misfire_grace_time=max(ai_interval, 1) * 60,
         )
 
+        # Emerging Risk (separate module): Google News scan on its own timer.
+        # The PDF newsletter is created by app/scripts/run_emerging_risk.py, like the news digest.
+        try:
+            from datetime import timedelta
+            from .config.emerging_risk_config import SCAN_INTERVAL_MINUTES as er_interval
+            from .services.emerging_risk.pipeline import run_scan as er_run_scan
+
+            er_interval = max(int(os.getenv("EMERGING_RISK_SCAN_INTERVAL_MINUTES", er_interval)), 15)
+            scheduler.add_job(
+                er_run_scan,
+                "interval",
+                minutes=er_interval,
+                kwargs={"source": "scheduler"},
+                id="emerging_risk_scan",
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+                misfire_grace_time=er_interval * 60,
+                next_run_time=datetime.now(timezone.utc) + timedelta(minutes=3),
+            )
+        except Exception as exc:  # never let Emerging Risk stop the existing jobs
+            logger.warning("Emerging Risk scan job not scheduled (non-fatal): %s", exc)
+
         scheduler.start()
         app.state.scheduler = scheduler
 
@@ -145,6 +168,14 @@ app.include_router(
 )
 app.include_router(
     scenario_builder_router,
+    dependencies=[Depends(get_current_user)],
+)
+
+# Emerging Risk (separate module)
+from app.api.emerging_risk_routes import router as emerging_risk_router  # noqa: E402
+
+app.include_router(
+    emerging_risk_router,
     dependencies=[Depends(get_current_user)],
 )
 
