@@ -282,10 +282,13 @@ def run_scan(source: str = "manual script", days: Optional[int] = None,
 # ── Steps 7-8: newsletter ─────────────────────────────────────────────────────
 
 def _newsletter_path(out_dir: Path, generated_at: datetime, preview: bool) -> Path:
-    stem = f"Emerging_Risks_{generated_at.strftime('%d_%b_%Y')}" + ("_PREVIEW" if preview else "")
+    """Emerging_Risks_04DEC2026_1423.pdf (local time) - every run gets its own file, nothing is overwritten.
+    Previews: Emerging_Risks_04DEC2026_1423_PREVIEW.pdf. Two runs in the same minute get _2, _3, ..."""
+    stamp = generated_at.astimezone().strftime("%d%b%Y_%H%M").upper()
+    stem = f"Emerging_Risks_{stamp}" + ("_PREVIEW" if preview else "")
     path = out_dir / f"{stem}.pdf"
     n = 2
-    while path.exists() and not preview:
+    while path.exists():
         path = out_dir / f"{stem}_{n}.pdf"
         n += 1
     return path

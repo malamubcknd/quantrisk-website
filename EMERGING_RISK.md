@@ -40,7 +40,7 @@ python -m app.scripts.run_emerging_risk scan --area ER7       # one risk area
 python -m app.scripts.run_emerging_risk scan                  # full scan
 
 python -m app.scripts.run_emerging_risk newsletter --dry-run  # list what the next issue would contain
-python -m app.scripts.run_emerging_risk newsletter --preview  # creates *_PREVIEW.pdf and opens it; nothing is marked
+python -m app.scripts.run_emerging_risk newsletter --preview  # creates Emerging_Risks_<DDMONYYYY_HHMM>_PREVIEW.pdf and opens it; nothing is marked
 python -m app.scripts.run_emerging_risk newsletter            # creates the issue and marks its articles as published
 
 python -m app.scripts.run_emerging_risk all                   # scan, then newsletter
