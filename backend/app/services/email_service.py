@@ -1225,7 +1225,12 @@ _IMPACT_STYLE = {
 
 
 def _so_what_row(label: str, body_html: str, accent: str) -> str:
-    """One labelled line inside the So-What box (accent bar + label + text)."""
+    """One line inside the So-What box (accent bar + optional label + text)."""
+    label_html = (
+        f'<div style="font-family:\'Courier New\', monospace; font-size:10px; font-weight:bold; '
+        f'color:{accent}; text-transform:uppercase; letter-spacing:1px; margin-bottom:2px;">{label}</div>'
+        if label else ""
+    )
     return (
         '<tr><td style="padding:0 0 10px 0;">'
           '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">'
@@ -1233,8 +1238,7 @@ def _so_what_row(label: str, body_html: str, accent: str) -> str:
               f'<td width="3" bgcolor="{accent}" style="background-color:{accent}; width:3px; '
               'font-size:1px; line-height:1px;">&nbsp;</td>'
               '<td style="padding:1px 0 1px 10px;">'
-                f'<div style="font-family:\'Courier New\', monospace; font-size:10px; font-weight:bold; '
-                f'color:{accent}; text-transform:uppercase; letter-spacing:1px; margin-bottom:2px;">{label}</div>'
+                f'{label_html}'
                 f'<div style="font-family:\'Segoe UI\', Arial, sans-serif; font-size:12px; color:#e0ded8; '
                 f'line-height:18px;">{body_html}</div>'
               '</td>'
@@ -1262,12 +1266,20 @@ def _render_so_what_block(analysis: dict | None) -> str:
         f'<tr>{_badge_cell(bg, border, color, impact_label)}</tr></table>'
     )
 
+    # Email only: the narrative parts are stacked into one untitled paragraph for
+    # easier reading. The stored analysis keeps its separate fields.
+    narrative_parts = []
+    for key in ("why_it_matters_to_mtn", "what_happening", "why_happening", "impact_reason", "outlook"):
+        text = str(analysis.get(key) or "").strip()
+        if not text:
+            continue
+        if text[-1] not in ".!?":
+            text += "."
+        narrative_parts.append(_esc(text))
+    narrative_html = impact_badge_html + " ".join(narrative_parts)
+
     rows = [
-        _so_what_row("Why this matters to MTN Ghana", _esc(analysis.get("why_it_matters_to_mtn")), "#60a5fa"),
-        _so_what_row("What is happening", _esc(analysis.get("what_happening")), "#a0aec0"),
-        _so_what_row("Why it is happening", _esc(analysis.get("why_happening")), "#a0aec0"),
-        _so_what_row("Good or bad?", impact_badge_html + _esc(analysis.get("impact_reason")), color),
-        _so_what_row("What is likely next", _esc(analysis.get("outlook")), "#fb923c"),
+        _so_what_row("", narrative_html, color),
         _so_what_row("What we should do", actions_html, "#FFD000"),
         _so_what_row("If we act", _esc(analysis.get("if_we_act")), "#34d399"),
         _so_what_row("If we do not", _esc(analysis.get("if_we_dont")), "#ff5555"),
@@ -1918,6 +1930,61 @@ def preview_email(subject: str, html_body: str) -> str:
     return path
 
 
+def _account_address(account) -> str:
+    for attr in ("SmtpAddress", "DisplayName", "UserName"):
+        try:
+            value = getattr(account, attr) or ""
+            if value:
+                return str(value)
+        except Exception:  # noqa: BLE001 - some account types do not expose every property
+            continue
+    return ""
+
+
+def _apply_sender(outlook, mail, sender: str, verbose: bool = True) -> None:
+    """
+    Make the email come FROM `sender` instead of the default Outlook account.
+
+    1. If `sender` is a full account in the Outlook profile (File > Account Settings),
+       use SendUsingAccount. A plain `mail.SendUsingAccount = acc` is silently ignored by
+       pywin32 on many machines, so the property is set through the raw COM call
+       (DISPID 64209) and read back to confirm.
+    2. Otherwise (typical for a shared mailbox such as BRMCompliance@mtn.com that is
+       only opened alongside your own mailbox) send ON BEHALF of it with
+       SentOnBehalfOfName. Recipients then see BRMCompliance as the sender, provided
+       your account has "Send As" (or "Send on Behalf") rights on that mailbox.
+    """
+    wanted = sender.lower()
+    accounts = []
+    try:
+        accounts = list(outlook.Session.Accounts)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[OUTLOOK] Could not list Outlook accounts: {exc}")
+
+    matched = next((a for a in accounts if _account_address(a).lower() == wanted), None)
+
+    if matched is not None:
+        try:
+            mail._oleobj_.Invoke(*(64209, 0, 8, 0, matched))  # SendUsingAccount (pywin32 workaround)
+        except Exception:  # noqa: BLE001
+            mail.SendUsingAccount = matched
+        try:
+            applied = _account_address(mail.SendUsingAccount).lower() == wanted
+        except Exception:  # noqa: BLE001
+            applied = False
+        if applied:
+            if verbose:
+                logger.info(f"[OUTLOOK] Sending from account: {sender}")
+            return
+        logger.warning(f"[OUTLOOK] Outlook ignored SendUsingAccount for {sender}; sending on behalf instead.")
+
+    # Shared mailbox / delegate: send on behalf of the mailbox
+    mail.SentOnBehalfOfName = sender
+    if verbose:
+        known = ", ".join(_account_address(a) for a in accounts) or "none"
+        logger.info(f"[OUTLOOK] Sending on behalf of: {sender} (Outlook accounts found: {known})")
+
+
 def send_email(subject: str, html_body: str, to: list[str], cc: list[str] | None = None, preview: bool = False) -> bool:
     from ..config.email_config import SEND_EMAILS, VERBOSE, SENDER_EMAIL
 
@@ -1949,20 +2016,9 @@ def send_email(subject: str, html_body: str, to: list[str], cc: list[str] | None
         if cc:
             mail.CC = ";".join(cc)
 
-        # Explicit Sender selection
+        # Explicit sender selection (works for a second account OR a shared mailbox)
         if SENDER_EMAIL and SENDER_EMAIL.strip():
-            matched_account = None
-            for account in outlook.Session.Accounts:
-                if account.SmtpAddress.lower() == SENDER_EMAIL.strip().lower():
-                    matched_account = account
-                    break
-
-            if matched_account:
-                mail.SendUsingAccount = matched_account
-                if VERBOSE:
-                    logger.info(f"[OUTLOOK] Forcing sender account: {matched_account.SmtpAddress}")
-            else:
-                logger.warning(f"[OUTLOOK] Could not find account matching SENDER_EMAIL: {SENDER_EMAIL}. Using default profile.")
+            _apply_sender(outlook, mail, SENDER_EMAIL.strip(), VERBOSE)
 
         mail.Send()
         if VERBOSE:
