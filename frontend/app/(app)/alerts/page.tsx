@@ -589,6 +589,14 @@ function AlertCard({
           <p className="text-sm font-semibold text-on-surface leading-snug">{alert.headline}</p>
           <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant font-mono">
             <span className={`px-2 py-0.5 rounded-full border font-bold ${meta?.badge ?? ''}`}>{alert.tier}</span>
+            {alert.isGlobal && (
+              <span
+                className="flex items-center gap-1 px-2 py-0.5 rounded-full border font-bold text-cyan-300 border-cyan-400/40 bg-cyan-400/10"
+                title="World cyber / tech / AI / telecom news - no Ghana angle"
+              >
+                <Globe className="w-3 h-3" /> Global
+              </span>
+            )}
             <span className="px-2 py-0.5 rounded-full border border-white/10 bg-white/5">{capitalize(alert.category)}</span>
             {cleanedSubcat && cleanedSubcat.toLowerCase() !== 'other' && (
               <span className="px-2 py-0.5 rounded-full border border-white/5 bg-white/5 text-[10px]">{cleanedSubcat}</span>

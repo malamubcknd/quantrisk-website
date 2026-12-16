@@ -15,7 +15,7 @@ The process has two halves. Part A (stages 1–4) runs on its own while the API 
  │                                                                                                             │
  │  1. COLLECT            2. FILTER                 3. STORE             4. ANALYSE (per new article)          │
  │  every 15 min          ───────────               ───────────          ────────────────────────────          │
- │  31 sources       →    Nairametrics topic   →    skip URLs we    →    MTN relevance  (drop if < 0.5)        │
+ │  41 sources       →    Nairametrics topic   →    skip URLs we    →    MTN relevance  (drop if < 0.5)        │
  │  (RSS, websites,       check                     already have         Risk category + subcategory           │
  │   Google News,         Age check (≤ 7 days)      save the rest        Sentiment (negative/neutral/positive) │
  │   GNews API)                                                          Severity & GHS impact estimate        │
@@ -55,9 +55,10 @@ There are four kinds of source:
 | **Google News searches** | Pre-set searches limited to the last 7 days (`when:7d`) | "MTN Ghana", "Ghana telecom NCA regulation", "MoMo mobile money Ghana" |
 | **Trusted government/industry feeds** (8) | RSS read with a browser identity, because some government sites block automated readers | Data Protection Commission, NCA, National Identification Authority, Ministry of Communications, Ghana Telecom Chamber, SEC, GRA, EPA |
 | **Trusted websites without a feed** (6) | The scraper opens the news listing page, finds the article links, then opens each article and pulls the title, date and text | National Insurance Commission, Cyber Security Authority, NITA, Registrar of Companies, GIFEC, GIPC |
+| **Global tech / cyber / telecom feeds** (10) | Same RSS logic. World news that matters even without a Ghana mention. The three Google News searches keep only the newest 25 items per scrape (`max_entries`) | Cisco, Fortinet and Palo Alto security advisories, Microsoft Security Blog, The Hacker News, BleepingComputer, Light Reading, and Google News searches for Microsoft security, Microsoft 365 / Copilot outages and global telecom incidents |
 | **GNews API** (optional) | Two targeted searches ("MTN Ghana telecom MoMo", "Ghana cedi inflation NCA regulation"). Only runs if `GNEWS_TOKEN` is set | Any publisher GNews indexes |
 
-The trusted sources are listed in `backend/app/config/trusted_sources.py`.
+The trusted sources are listed in `backend/app/config/trusted_sources.py`; the global sources in `backend/app/config/global_sources.py`.
 
 **Built-in safeguards:**
 - **One broken site never stops the run:** each source is wrapped separately. A failure is logged and the scraper moves on.
@@ -106,12 +107,15 @@ Every new article passes through these steps in order:
 
 | Condition | Score |
 |---|---|
-| Not about Ghana (and not from a trusted Ghana source) | **0.0**, dropped |
+| Not about Ghana (and not from a trusted Ghana source), **and** no global keyword | **0.0**, dropped |
+| Not about Ghana, but matches **GLOBAL_KEYWORDS** (cyber, Microsoft / Copilot, AI, cloud, telecom / network) | 0.5 + 0.05 per extra keyword (max 0.7), so it is kept but ranks below Ghana news |
 | Mentions **MTN** | 0.85 + 0.03 per risk-topic hit (max 1.0) |
 | No MTN mention, but hits risk topics | 0.5 + 0.1 per topic hit (max 0.8) |
 | From a trusted Ghana source, no topic hits | 0.5 |
 
 "About Ghana" means the text mentions terms like *Ghana, Accra, Kumasi, cedi, GHS, AirtelTigo*, or names the NCA or Bank of Ghana in a Ghanaian context.
+
+**Global exception.** As a telecom operator using Microsoft 365 and Copilot, MTN Ghana must also see world news on cybersecurity, AI, cloud and telecoms, for example a Cisco or Fortinet vulnerability, or an out-of-band Microsoft security update. These have no Ghana angle, so they get a separate score from `GLOBAL_KEYWORDS` in `nlp_service.py`. Ghana news is scored exactly as before. These articles carry a **🌐 Global** label on the News Feed, Risk Alerts and in the emails (`is_global_article()` in `nlp_service.py`).
 
 **Rule:** if relevance is **below 0.5** the article is kept in the database but **not analysed further**. It gets no risk score and will never be emailed. This keeps the feed focused, and it saves AI cost because these articles never reach the AI step.
 
@@ -217,7 +221,7 @@ Every article is checked against the rules **in order**. The first rule it fails
 | 3 | Recent enough | `MAX_AGE_DAYS` = 5 | NOT SENT |
 | 4 | Has a risk score (passed the relevance gate in stage 4) | n/a | NOT SENT |
 | 5 | Category is one we email | `NEWS_CATEGORIES` = strategic, governance, financial, technology, operational, external (not "other") | NOT SENT |
-| 6 | Highly relevant to MTN | `NEWS_MIN_MTN_RELEVANCE` = 0.80 | NOT SENT |
+| 6 | Highly relevant to MTN (🌐 Global news: its own bar) | `NEWS_MIN_MTN_RELEVANCE` = 0.80; global: `NEWS_MIN_GLOBAL_RELEVANCE` = 0.5 | NOT SENT |
 | 7 | AI summary & implications are finished | n/a | **WAITING** (retried by the AI job) |
 
 **Ranking:** articles that pass all 7 rules are ranked within each category by:
@@ -229,6 +233,8 @@ score = 30% recency (newer = higher, fades over 7 days)
 ```
 
 Only the **top `NEWS_TOP_N`** (currently 1) per category is sent in each run. The rest stay *ready · queued* for later runs, as long as they are still inside `MAX_AGE_DAYS`.
+
+**🌐 Global news** (world cyber / tech / AI / telecom, no Ghana angle) is always filed under **technology** and gets its **own slots**: `NEWS_GLOBAL_TOP_N` (currently 1) per run, on top of `NEWS_TOP_N`, so it never pushes Ghana news out. Among global stories, real threats and incidents (vulnerability, exploit, breach, outage… in the headline) go first.
 
 **Alert rules:**
 
@@ -279,10 +285,12 @@ Each article shows its headline, source and date, category, risk tier, the AI su
 | To change… | Edit |
 |---|---|
 | Recipients, sender mailbox, subjects | `backend/app/config/email_config.py` |
-| Email thresholds (`MAX_AGE_DAYS`, `NEWS_MIN_MTN_RELEVANCE`, `NEWS_TOP_N`, `ALERT_TIERS_TO_SEND`, `NEWS_CATEGORIES`) | `backend/app/config/email_config.py` |
+| Order of the category sections in the emails (`EMAIL_CATEGORY_ORDER`) | `backend/app/config/email_config.py` |
+| Email thresholds (`MAX_AGE_DAYS`, `NEWS_MIN_MTN_RELEVANCE`, `NEWS_TOP_N`, `NEWS_MIN_GLOBAL_RELEVANCE`, `NEWS_GLOBAL_TOP_N`, `ALERT_TIERS_TO_SEND`, `NEWS_CATEGORIES`) | `backend/app/config/email_config.py` |
 | The email rules themselves (add / remove / reorder) | `backend/app/services/email_rules.py`. Senders, report and News Feed all follow automatically |
 | How far back the scraper collects (`SCRAPE_MAX_AGE_DAYS`) | `backend/app/services/scraper_service.py` |
-| News sources | `RSS_SOURCES` in `scraper_service.py`; trusted gov/industry sources in `backend/app/config/trusted_sources.py` |
+| News sources | `RSS_SOURCES` in `scraper_service.py`; trusted gov/industry sources in `backend/app/config/trusted_sources.py`; global tech / cyber / telecom sources in `backend/app/config/global_sources.py` |
+| Which world news counts without a Ghana mention | `GLOBAL_KEYWORDS` in `backend/app/services/nlp_service.py` |
 | Scrape / AI retry frequency | `SCRAPE_INTERVAL_MINUTES`, `AI_BACKFILL_INTERVAL_MINUTES` in `backend/.env` |
 | AI provider / models | `HF_TOKEN`, `HF_MODELS` in `backend/.env` |
 

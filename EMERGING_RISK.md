@@ -6,7 +6,7 @@ A separate module that tracks news against MTN Ghana's 8 emerging risk areas. It
 
 | Step | What happens | Code (`backend/app/services/emerging_risk/`) |
 |---|---|---|
-| 1. Scan | Google News RSS searches for every risk area, last 7 days only. Duplicates are removed by URL and by near-identical title, including against articles already stored | `scanner.py` |
+| 1. Scan | Google News RSS searches for every risk area, last 7 days only. **Ghana filter:** a result is only kept if its headline or snippet mentions Ghana (a word from `ghana_keywords`, e.g. Ghana, Accra, BoG, NCA, cedi, GH¢) or its publisher is a Ghanaian outlet (`ghana_sources`, e.g. GhanaWeb, 3News, MyJoyOnline). Nigerian and purely global news is dropped before the AI sees it. Duplicates are removed by URL and by near-identical title, including against articles already stored | `scanner.py` |
 | 2. Trigger events | Each article is checked against its area's trigger events. **Only the configured phrases decide.** The AI doesn't flag triggers, because in testing it flagged most ordinary articles | `triggers.py` |
 | 3–6. Analyse | One AI call per article. It picks exactly **one** risk area (ER1–ER8), a relevance score from 0 to 100, a summary, a scenario for MTN Ghana, tagged implications and 1–3 actions. **Articles scoring below the threshold (60) are discarded.** Only labelled articles are ever stored | `analysis.py` |
 | Same story | Articles in the same risk area are compared (see "No repeated stories" below) | `stories.py` |
@@ -106,8 +106,12 @@ Everything lives in **`backend/app/config/emerging_risks.json`**. Changes apply 
 | `trend_upward_pct`, `trend_downward_pct`, `trend_min_change` | 25, 25, 2 | When the signal counts as upward or downward |
 | `trigger_weight` | 2 | How much one trigger event counts towards the trend score |
 | `fast_velocity_min_articles` | 3 | Minimum articles for a suggested "Fast" velocity |
+| `ghana_keywords` | Ghana, Accra, BoG, NCA, cedi, GH¢, … | Ghana filter: whole words that count as "about Ghana" in a headline or snippet |
+| `ghana_sources` | ghana, 3news, citinewsroom, myjoyonline, … | Ghana filter: a publisher whose name contains one of these counts as Ghanaian. Empty both lists to switch the filter off |
 
 If the JSON is invalid, the page and the script say which line is wrong.
+
+**PDF layout.** Each risk area has its own colour (`AREA_COLORS` in `pdf_newsletter.py`). Every story card has the same bands: header, title with a blue **Read the full article →** button, *What happened* next to *What it could mean for MTN Ghana*, implications, *What we should do*, and other outlets that reported the same story. A long card that continues on the next page repeats its header and title. PDF names carry the date and time (`Emerging_Risks_15DEC2026_1423.pdf`), so nothing is overwritten.
 
 **Newsletter settings** are in `backend/app/config/emerging_risk_config.py`:
 - `NO_SIGNAL_MODE`: `"note"` creates a short "no significant signals" PDF when nothing is new; `"skip"` creates nothing.

@@ -665,6 +665,14 @@ RSS_SOURCES = [
 # ── Trusted Ghana regulator / industry feeds (non-negotiable) ────────────────
 RSS_SOURCES = RSS_SOURCES + TRUSTED_RSS_SOURCES
 
+# ── Global tech / cyber / telecom feeds (no Ghana mention needed; kept only if they
+#    match GLOBAL_KEYWORDS in nlp_service.py) - edit the list in config/global_sources.py
+try:
+    from ..config.global_sources import GLOBAL_RSS_SOURCES
+except ImportError:  # pragma: no cover
+    from app.config.global_sources import GLOBAL_RSS_SOURCES
+RSS_SOURCES = RSS_SOURCES + GLOBAL_RSS_SOURCES
+
 
 # ── HTTP helpers (browser-like, tolerant of bad government certificates) ──────
 
@@ -1082,7 +1090,12 @@ def scrape_all_sources(known_urls: Optional[set[str]] = None) -> list[dict]:
                     "type": "rss",
                 })
                 continue
-            articles.extend(_articles_from_feed(feed, source["name"], source["url"]))
+            feed_articles = _articles_from_feed(feed, source["name"], source["url"])
+            if source.get("max_entries"):   # optional cap (global Google News searches): newest N only
+                feed_articles.sort(key=lambda a: a.get("published_at") or datetime.min.replace(tzinfo=timezone.utc),
+                                   reverse=True)
+                feed_articles = feed_articles[: int(source["max_entries"])]
+            articles.extend(feed_articles)
             logger.info("Scraped %d articles from %s", len(feed.entries), source["name"])
             source_results.append({
                 "name": source["name"], "url": source["url"],

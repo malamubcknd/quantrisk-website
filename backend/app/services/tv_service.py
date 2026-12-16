@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..models.article import Article
 from ..models.risk_score import RiskScore
 from ..models.alert import Alert
+from .so_what_service import parse_analysis, display_sentiment
 
 
 def _clean_subcat(subcat: str | None) -> str:
@@ -62,7 +63,7 @@ def get_tv_slideshow_data(db: Session, days_limit: int = 10) -> dict:
             "publishedAt": pub_time.isoformat(),
             "severity": float(risk.severity or 5.0),
             "mtnRelevance": float(risk.mtn_relevance or 0.5),
-            "sentiment": risk.sentiment or "neutral",
+            "sentiment": display_sentiment(risk.sentiment, parse_analysis(article.analysis)) or "neutral",
             "subcategory": _clean_subcat(risk.subcategory)
         })
 

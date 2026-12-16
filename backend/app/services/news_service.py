@@ -296,6 +296,10 @@ def _period_counts(db: Session, keyword: str | None, exempt_lower: list[str]) ->
     return result
 
 
+from .so_what_service import display_sentiment  # noqa: E402  (badge follows the AI verdict for MTN)
+from .nlp_service import is_global_article  # noqa: E402  ("Global" label for world cyber / tech / telecom news)
+
+
 def _row_to_dict(article: Article, risk_score: RiskScore, full: bool = False) -> dict:
     base = {
         "id":          article.id,
@@ -304,6 +308,7 @@ def _row_to_dict(article: Article, risk_score: RiskScore, full: bool = False) ->
         "summary":     public_summary(article.summary),                      # AI summary or "AI summary pending…"
         "analysis":    parse_analysis(getattr(article, "analysis", None)),   # AI "So what?" view, or None
         "sourceName":  article.source_name,
+        "isGlobal":    is_global_article(article.title, article.body, article.source_name),  # "Global" label
         "publishedAt": article.published_at.isoformat() if article.published_at else None,
         "scrapedAt":   article.scraped_at.isoformat() if article.scraped_at else None,
         "category":    risk_score.category,
@@ -312,7 +317,7 @@ def _row_to_dict(article: Article, risk_score: RiskScore, full: bool = False) ->
         "confidence":  risk_score.confidence,
         "mtnRelevance": risk_score.mtn_relevance,
         "alertTier":   risk_score.alert_tier,
-        "sentiment":   risk_score.sentiment,
+        "sentiment":   display_sentiment(risk_score.sentiment, parse_analysis(getattr(article, "analysis", None))),
         "sentiment_confidence": risk_score.sentiment_confidence,
         "impactGhsMin": risk_score.impact_ghs_min,
         "impactGhsMid": risk_score.impact_ghs_mid,

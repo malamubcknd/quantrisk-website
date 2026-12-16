@@ -601,6 +601,41 @@ GHANA_KEYWORDS = [
     "BoG", "AirtelTigo", "Vodafone Ghana", "telecom Ghana","Microsoft","MTN Ghana","Huawei Ghana"
 ]
 
+# ── GLOBAL EXCEPTION ──────────────────────────────────────────────────────────
+# World news that matters to MTN Ghana even without a Ghana mention: cybersecurity
+# (vendor advisories, breaches, ransomware), Microsoft 365 / Copilot / Azure, AI, cloud,
+# and telecom / network news. An article with NO Ghana focus is kept only if it matches
+# one of these (whole word / phrase, case-insensitive). Ghana-focused articles are
+# scored exactly as before. Add or remove words freely.
+GLOBAL_KEYWORDS = [
+    # cyber threats & advisories
+    "CVE", "vulnerability", "vulnerabilities", "zero-day", "zero day", "exploit", "exploited",
+    "actively exploited", "security update", "security advisory", "security patch", "patch tuesday",
+    "out-of-band", "remote code execution", "authentication bypass", "privilege escalation",
+    "code injection", "ransomware", "malware", "spyware", "infostealer", "backdoor", "botnet",
+    "data breach", "data leak", "cyberattack", "cyber attack", "cyber-attack", "cybersecurity",
+    "hackers", "hacked", "phishing", "DDoS", "supply chain attack", "threat actor", "APT",
+    # vendors in our network / office estate
+    "Cisco", "Fortinet", "FortiGate", "FortiOS", "Palo Alto Networks", "PAN-OS", "Juniper",
+    "Ivanti", "Citrix", "NetScaler", "VMware", "Ericsson", "Nokia", "Huawei", "ZTE",
+    # Microsoft & productivity (Office, Copilot)
+    "Microsoft 365", "Office 365", "Copilot", "Azure", "Microsoft Teams", "Microsoft Outlook",
+    "Exchange Server", "SharePoint", "Entra ID", "Microsoft Defender", "Intune",
+    "Windows 10", "Windows 11", "Windows Server", "MSRC",
+    # cloud & AI
+    "AWS", "Amazon Web Services", "Google Cloud", "Cloudflare", "cloud outage",
+    "artificial intelligence", "generative AI", "GenAI", "OpenAI", "ChatGPT", "AI agent", "AI agents",
+    "AI model", "large language model", "LLM", "deepfake", "deepfakes",
+    # telecom & networks
+    "telecom", "telecoms", "telecommunications", "telco", "mobile operator", "network operator",
+    "mobile network", "5G", "6G", "fibre", "fiber", "fibre optic", "submarine cable", "subsea cable",
+    "undersea cable", "network outage", "internet outage", "internet disruption", "spectrum",
+    "satellite internet", "Starlink", "SIM swap", "eSIM", "GSMA", "Open RAN", "base station",
+    "mobile money",
+]
+GLOBAL_RELEVANCE_BASE = 0.5    # one global keyword = just enough to be kept (threshold is 0.5)
+GLOBAL_RELEVANCE_MAX = 0.7     # stays below Ghana topic news (up to 0.8) and MTN news (0.85+)
+
 # Score tuning
 TRUSTED_SOURCE_FLOOR = 0.5     # relevance given to a trusted regulator post with no keyword hit
 
@@ -642,6 +677,20 @@ def _build_topic_patterns() -> list[tuple[str, re.Pattern]]:
 
 _TOPIC_PATTERNS = _build_topic_patterns()
 _MTN_RE = re.compile(r"(?<![a-z0-9])mtn(?![a-z0-9])")
+_GLOBAL_PATTERNS = [_word_re(k) for k in dict.fromkeys(k.lower() for k in GLOBAL_KEYWORDS if k.strip())]
+
+
+def global_keyword_hits(text_lower: str) -> int:
+    """How many GLOBAL_KEYWORDS appear in the (lower-cased) text."""
+    return sum(1 for pat in _GLOBAL_PATTERNS if pat.search(text_lower))
+
+
+def _global_relevance(text_lower: str) -> float:
+    """Relevance for world news with no Ghana focus: 0 unless it matches GLOBAL_KEYWORDS."""
+    hits = global_keyword_hits(text_lower)
+    if not hits:
+        return 0.0
+    return round(min(GLOBAL_RELEVANCE_MAX, GLOBAL_RELEVANCE_BASE + (hits - 1) * 0.05), 3)
 
 # Strong Ghana signals. Standalone "NCA"/"BoG" are NOT enough on their own
 # (the UK National Crime Agency is also "NCA"), so they need telecom/bank context.
@@ -672,6 +721,55 @@ def _has_ghana_focus(text_lower: str) -> bool:
     return False
 
 
+def is_global_article(title: Optional[str], body: Optional[str] = "", source_name: Optional[str] = None) -> bool:
+    """
+    True for world news kept only through the GLOBAL EXCEPTION (no Ghana focus and not
+    from a trusted Ghana source). Used for the "Global" label on the News Feed, alerts and emails.
+    Uses the same text as the pipeline: title + body.
+    """
+    return _is_global_text(f"{title or ''} {body or ''}".lower(), source_name)
+
+
+def _is_global_text(text_lower: str, source_name: Optional[str] = None) -> bool:
+    """No Ghana focus, not a trusted Ghana source, and no MTN mention (MTN news is never 'Global')."""
+    return not (_is_trusted_source(source_name) or _has_ghana_focus(text_lower) or _MTN_RE.search(text_lower))
+
+
+# Words that mark a real threat / incident. Used to rank global stories for the email, so an
+# actual vulnerability or outage beats a product announcement that merely names many products.
+GLOBAL_RISK_TERMS = [
+    "vulnerability", "vulnerabilities", "CVE", "zero-day", "zero day", "exploit", "exploited",
+    "actively exploited", "patch", "security update", "out-of-band", "remote code execution",
+    "authentication bypass", "privilege escalation", "code injection", "ransomware", "malware",
+    "breach", "data leak", "cyberattack", "cyber attack", "attack", "hacked", "hackers", "phishing",
+    "DDoS", "outage", "disruption", "down", "cable cut", "fibre cut", "fiber cut", "critical",
+]
+_GLOBAL_RISK_PATTERNS = [_word_re(k) for k in dict.fromkeys(k.lower() for k in GLOBAL_RISK_TERMS)]
+
+
+def global_risk_signal(title: Optional[str], body: Optional[str] = "") -> int:
+    """
+    Threat / incident strength of a global story. Words in the HEADLINE count far more
+    (real advisories and incidents say so in the headline; a product post may only
+    mention 'attack' somewhere in its body).
+    """
+    def hits(text: str) -> int:
+        low = (text or "").lower()
+        return sum(1 for pat in _GLOBAL_RISK_PATTERNS if pat.search(low))
+    return min(3, hits(title)) * 10 + min(3, hits(body))
+
+
+# Global news is always filed under technology, in the closest of these subcategories
+GLOBAL_CATEGORY = "technology"
+GLOBAL_SUBCATEGORIES = ["Information Security", "Network", "Information Technology"]
+
+
+def global_tech_subcategory(subcat_hits: dict) -> str:
+    """Best-matching technology subcategory for a global article (default: Information Security)."""
+    best = max(GLOBAL_SUBCATEGORIES, key=lambda s: subcat_hits.get(s, 0))
+    return best if subcat_hits.get(best, 0) > 0 else GLOBAL_SUBCATEGORIES[0]
+
+
 def compute_mtn_relevance(text: str, source_name: Optional[str] = None) -> float:
     """
     Returns 0.0–1.0. Ghana focus is mandatory (see module docstring).
@@ -681,7 +779,8 @@ def compute_mtn_relevance(text: str, source_name: Optional[str] = None) -> float
     trusted = _is_trusted_source(source_name)
 
     if not (trusted or _has_ghana_focus(text_lower)):
-        return 0.0
+        # GLOBAL EXCEPTION: world cyber / tech / AI / telecom news (see GLOBAL_KEYWORDS)
+        return _global_relevance(text_lower)
 
     has_mtn = bool(_MTN_RE.search(text_lower))
     topic_hits = sum(1 for _, pat in _TOPIC_PATTERNS if pat.search(text_lower))
@@ -971,6 +1070,11 @@ def run_nlp(title: str, body: str, source_name: Optional[str] = None) -> dict:
         severity = kw_severity
         best_hits = subcat_hits.get(subcategory, 0)
         confidence = min(1.0, best_hits * 0.15 + 0.2)
+
+    # GLOBAL news (world cyber / tech / AI / telecom, no Ghana angle) is always technology
+    if mtn_relevance > 0 and _is_global_text(full_text.lower(), source_name):
+        category = GLOBAL_CATEGORY
+        subcategory = global_tech_subcategory(subcat_hits)
 
     # Note: Sentiment is computed AFTER this by pipeline_service.py.
 

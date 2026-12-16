@@ -98,6 +98,7 @@ const SENTIMENT_STYLE: Record<string, string> = {
   negative: 'text-red-400 bg-red-400/10',
   neutral:  'text-slate-400 bg-slate-400/10',
   positive: 'text-green-400 bg-green-400/10',
+  mixed:    'text-amber-400 bg-amber-400/10',
 };
 
 const EMAIL_STATUS_META: Record<NewsEmailStatus, { label: string; title: string; cls: string; icon: React.ReactNode }> = {
@@ -312,6 +313,14 @@ function ArticleCard({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-on-surface-variant">
+              {article.isGlobal && (
+                <span
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono font-bold text-cyan-300 border-cyan-400/40 bg-cyan-400/10"
+                  title="World cyber / tech / AI / telecom news - no Ghana angle"
+                >
+                  <Globe className="w-3 h-3" /> Global
+                </span>
+              )}
               <span className="font-medium">{article.sourceName ?? 'Unknown source'}</span>
               <span>·</span>
               <span>{fmtDate(article.publishedAt)}</span>
@@ -336,7 +345,7 @@ function ArticleCard({
                 </span>
               )}
               {article.impactGhsMid != null && (
-                <span className="font-mono text-mtn-yellow">~{fmtGhs(article.impactGhsMid)} impact</span>
+                <span className="font-mono text-mtn-yellow"></span> // ~{fmtGhs(article.impactGhsMid)} impact
               )}
               {emailMeta && (
                 <span

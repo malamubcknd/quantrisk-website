@@ -281,7 +281,7 @@ def build_workbook(db=None) -> Workbook:
     # ── Scan runs ────────────────────────────────────────────────────────────
     ws = wb.create_sheet("Scan runs")
     count_keys = ["queries", "query_errors", "fetched", "too_old", "undated", "duplicate_url", "duplicate_title",
-                  "previously_rejected", "new_candidates", "kept", "discarded", "ai_failed", "deferred",
+                  "previously_rejected", "not_about_ghana", "new_candidates", "kept", "discarded", "ai_failed", "deferred",
                   "trigger_events", "same_story_duplicates"]
     rows = []
     for r in runs:
@@ -296,7 +296,7 @@ def build_workbook(db=None) -> Workbook:
     _add_table(ws, "ScanRuns", [
         "Started (UTC)", "Finished (UTC)", "Minutes", "Kind", "Started by", "Status", "Error",
         "Queries", "Query errors", "Results fetched", "Too old", "Undated", "Duplicate URL", "Duplicate title",
-        "Previously rejected", "New candidates", "Kept", "Discarded", "AI failures", "Deferred to next scan",
+        "Previously rejected", "Not about Ghana", "New candidates", "Kept", "Discarded", "AI failures", "Deferred to next scan",
         "Trigger events", "Same-story duplicates", "Discard reasons",
     ], rows, widths={"Started (UTC)": 18, "Finished (UTC)": 18, "Error": 40, "Discard reasons": 50},
         wrap={"Error", "Discard reasons"})

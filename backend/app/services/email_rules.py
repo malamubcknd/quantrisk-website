@@ -78,6 +78,7 @@ class Context:
     sent_ids: set[str]
     max_age_days: int = field(default_factory=lambda: setting("MAX_AGE_DAYS", 7))
     min_relevance: float = field(default_factory=lambda: setting("NEWS_MIN_MTN_RELEVANCE", 0.0))
+    min_global_relevance: float = field(default_factory=lambda: setting("NEWS_MIN_GLOBAL_RELEVANCE", 0.5))
     alert_tiers: list = field(default_factory=lambda: list(setting("ALERT_TIERS_TO_SEND", []) or []))
     held_ids: set[str] = field(default_factory=held_article_ids)
 
@@ -117,6 +118,15 @@ class NewsItem:
     def category(self) -> str:
         return (self.risk.category or "").lower() if self.risk else ""
 
+    @property
+    def is_global(self) -> bool:
+        """World cyber / tech / telecom news with no Ghana angle (the 'Global' label)."""
+        if not hasattr(self, "_is_global"):
+            from app.services.nlp_service import is_global_article
+            a = self.article
+            self._is_global = is_global_article(a.title, a.body, a.source_name)
+        return self._is_global
+
 
 @dataclass
 class AlertItem:
@@ -144,15 +154,17 @@ NEWS_RULES: list[Rule] = [
          lambda: f"category is not in NEWS_CATEGORIES = {news_categories()}",
          lambda it, ctx: it.category in ctx.digest_categories),
     Rule("relevance", NOT_SENT,
-         lambda: f"MTN relevance below NEWS_MIN_MTN_RELEVANCE = {setting('NEWS_MIN_MTN_RELEVANCE')}",
-         lambda it, ctx: (it.risk.mtn_relevance or 0) >= ctx.min_relevance),
+         lambda: (f"MTN relevance below NEWS_MIN_MTN_RELEVANCE = {setting('NEWS_MIN_MTN_RELEVANCE')} "
+                  f"(global news: NEWS_MIN_GLOBAL_RELEVANCE = {setting('NEWS_MIN_GLOBAL_RELEVANCE', 0.5)})"),
+         lambda it, ctx: (it.risk.mtn_relevance or 0) >= (ctx.min_global_relevance if it.is_global else ctx.min_relevance)),
     Rule("ai", WAITING,
          lambda: "AI summary / implications not finished yet",
          lambda it, ctx: ai_complete(it.article)),
 ]
 
 # Applied after NEWS_RULES: only the best NEWS_TOP_N per category are sent in one run.
-TOP_N_REASON = lambda: f"passes every rule but not in the top NEWS_TOP_N = {setting('NEWS_TOP_N')} for its category"  # noqa: E731
+TOP_N_REASON = lambda: (f"passes every rule but not in the top NEWS_TOP_N = {setting('NEWS_TOP_N')} for its category "  # noqa: E731
+                        f"(global news: top NEWS_GLOBAL_TOP_N = {setting('NEWS_GLOBAL_TOP_N', 1)})")
 
 
 def first_failed_rule(item: Any, rules: list[Rule], ctx: Context) -> Optional[Rule]:
@@ -169,6 +181,22 @@ def news_rank_score(item: NewsItem, now: datetime) -> float:
     relevance = item.risk.mtn_relevance or 0
     severity = (item.risk.severity or 0) / 10.0
     return (recency * 0.30) + (relevance * 0.40) + (severity * 0.30)
+
+
+def pick_top(items: list[NewsItem], now: datetime) -> list[NewsItem]:
+    """
+    The items that go out: the best NEWS_TOP_N Ghana items PLUS the best NEWS_GLOBAL_TOP_N
+    global items (own slots, so global news never displaces Ghana news or vice versa).
+    """
+    from app.services.nlp_service import global_risk_signal
+
+    ranked = sorted(items, key=lambda it: news_rank_score(it, now), reverse=True)
+    local = [it for it in ranked if not it.is_global][: setting("NEWS_TOP_N", 0)]
+    # global: real threats / incidents first (vulnerability, breach, outage...), then the usual score
+    world = sorted((it for it in ranked if it.is_global),
+                   key=lambda it: (global_risk_signal(it.article.title, it.article.body), news_rank_score(it, now)),
+                   reverse=True)[: setting("NEWS_GLOBAL_TOP_N", 1)]
+    return local + world
 
 
 def select_news_for_category(db, category: str, ctx: Context) -> tuple[list[NewsItem], int]:
@@ -198,8 +226,7 @@ def select_news_for_category(db, category: str, ctx: Context) -> tuple[list[News
             passing.append(item)
         elif failed.bucket == WAITING:
             waiting += 1
-    passing.sort(key=lambda it: news_rank_score(it, ctx.now), reverse=True)
-    return passing[: setting("NEWS_TOP_N", 0)], waiting
+    return pick_top(passing, ctx.now), waiting
 
 
 # Email status of an article as shown in the News Feed
@@ -243,11 +270,10 @@ def news_email_statuses(db, now: Optional[datetime] = None) -> dict[str, str]:
         elif failed.bucket == WAITING:
             statuses[article.id] = STATUS_PENDING_AI
 
-    top_n = setting("NEWS_TOP_N", 0)
     for items in passing.values():
-        items.sort(key=lambda it: news_rank_score(it, ctx.now), reverse=True)
-        for rank, it in enumerate(items):
-            statuses[it.article.id] = STATUS_NEXT if rank < top_n else STATUS_READY
+        nxt = {it.article.id for it in pick_top(items, ctx.now)}
+        for it in items:
+            statuses[it.article.id] = STATUS_NEXT if it.article.id in nxt else STATUS_READY
     return statuses
 
 

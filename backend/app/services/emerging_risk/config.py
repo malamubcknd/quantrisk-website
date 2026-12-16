@@ -28,6 +28,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "same_story_check": 0.2,
     "same_story_window_days": 14,
     "max_same_story_ai_checks": 40,
+    # GHANA FILTER - an article is only kept if its headline/snippet contains one of
+    # ghana_keywords (whole words, case-insensitive) OR its publisher name contains one of
+    # ghana_sources. Both lists empty = no filter. Edit the lists in emerging_risks.json.
+    "ghana_keywords": ["ghana", "ghanaian", "ghanaians", "accra", "kumasi", "tamale", "takoradi", "tema", "cape coast", "bank of ghana", "bog", "nca", "national communications authority", "cedi", "cedis", "e-cedi", "gh¢", "gh₵", "ghs", "sam george", "mahama", "ghana revenue authority", "ecg", "mtn ghana", "telecel ghana"],
+    "ghana_sources": ["ghana", "3news", "citinewsroom", "citi newsroom", "myjoyonline", "joynews", "graphic online", "daily graphic", "tech labari", "asaase", "starr fm", "adom online", "peace fm", "thebftonline", "b&ft", "business & financial times", "cedirates", "3music", "tv3", "norvan", "high street journal"],
 }
 
 

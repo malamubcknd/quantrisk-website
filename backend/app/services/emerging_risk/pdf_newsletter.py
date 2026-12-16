@@ -29,7 +29,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    BaseDocTemplate, CondPageBreak, Flowable, Frame, KeepTogether, NextPageTemplate, PageTemplate,
+    BaseDocTemplate, CondPageBreak, Flowable, Frame, KeepTogether, NextPageTemplate, PageBreak, PageTemplate,
     Paragraph, Spacer, Table, TableStyle,
 )
 
@@ -41,7 +41,37 @@ INK = colors.HexColor("#1F2328")
 MUTED = colors.HexColor("#5F6670")
 LINE = colors.HexColor("#E3E3E3")
 ZEBRA = colors.HexColor("#FAFAF7")
-LINK = colors.HexColor("#0B5CAD")
+LINK = colors.HexColor("#0A58CA")
+LINK_HEX = "#0A58CA"
+LINK_SOFT = colors.HexColor("#E8F1FD")
+TRIGGER_RED = colors.HexColor("#D93025")
+TRIGGER_SOFT = colors.HexColor("#FFF1F0")
+
+# one accent colour per risk area, so each section is easy to tell apart
+AREA_COLORS = {
+    "ER1": colors.HexColor("#6D28D9"),   # elections - violet
+    "ER2": colors.HexColor("#0F766E"),   # cybersecurity - teal
+    "ER3": colors.HexColor("#DB2777"),   # GenAI - pink
+    "ER4": colors.HexColor("#1D4ED8"),   # cloud - blue
+    "ER5": colors.HexColor("#EA580C"),   # digital UX - orange
+    "ER6": colors.HexColor("#15803D"),   # talent - green
+    "ER7": colors.HexColor("#A16207"),   # e-Cedi - amber
+    "ER8": colors.HexColor("#475569"),   # China-USA - slate
+}
+
+
+def _area_color(risk_id: str):
+    return AREA_COLORS.get((risk_id or "").upper(), MUTED)
+
+
+def _tint(col, amount: float = 0.9):
+    """Mix a colour with white (amount 0..1 = share of white) for soft backgrounds."""
+    return colors.Color(col.red + (1 - col.red) * amount, col.green + (1 - col.green) * amount,
+                        col.blue + (1 - col.blue) * amount)
+
+
+def _hex(col) -> str:
+    return "#%02X%02X%02X" % (round(col.red * 255), round(col.green * 255), round(col.blue * 255))
 
 RATING_COLORS = {
     "critical": (colors.HexColor("#7A0E0E"), colors.white),
@@ -103,7 +133,7 @@ def _safe(text) -> str:
     s = (s.replace("‐", "-").replace("‑", "-").replace("‒", "-").replace("−", "-")
          .replace(" ", " ").replace(" ", " ").replace("​", ""))
     if not _TTF:
-        s = (s.replace("↑", "^").replace("↓", "v").replace("⇔", "<>").replace("●", "*")
+        s = (s.replace("↑", "^").replace("↓", "v").replace("⇔", "<>").replace("●", "*").replace("→", "->")
              .replace("₵", "GHS ").replace("≥", ">=").replace("≤", "<="))
         s = unicodedata.normalize("NFKC", s).encode("cp1252", errors="replace").decode("cp1252")
     return escape(s)
@@ -207,26 +237,134 @@ def _rating_chip(rating: str) -> Chip:
     return Chip(rating or "-", bg, fg)
 
 
+
+
+class LinkButton(Flowable):
+    """A clearly clickable blue button that opens the full article."""
+
+    def __init__(self, url: str, text: str = "Read the full article", size: float = 8.5):
+        super().__init__()
+        self.url = url or ""
+        arrow = "  →" if _TTF else "  ->"
+        self.text = text + arrow
+        self.size = size
+        self.pad = 8
+        self.width = pdfmetrics.stringWidth(self.text, FONT_BOLD, size) + 2 * self.pad
+        self.height = size + 9
+
+    def wrap(self, *_):
+        return self.width, self.height
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(LINK_SOFT)
+        c.setStrokeColor(LINK)
+        c.setLineWidth(0.9)
+        c.roundRect(0, 0, self.width, self.height, 4, stroke=1, fill=1)
+        c.setFillColor(LINK)
+        c.setFont(FONT_BOLD, self.size)
+        c.drawString(self.pad, 4.6, self.text)
+        if self.url:
+            c.linkURL(self.url, (0, 0, self.width, self.height), relative=1, thickness=0)
+
+
+class NumberDot(Flowable):
+    """Black circle with a yellow number (recommended-action list)."""
+
+    def __init__(self, n: int, d: float = 13):
+        super().__init__()
+        self.n, self.width, self.height = n, d, d
+
+    def wrap(self, *_):
+        return self.width, self.height
+
+    def draw(self):
+        c = self.canv
+        r = self.width / 2
+        c.setFillColor(MTN_BLACK)
+        c.circle(r, r, r, stroke=0, fill=1)
+        c.setFillColor(MTN_YELLOW)
+        c.setFont(FONT_BOLD, 7.5)
+        c.drawCentredString(r, r - 2.6, str(self.n))
+
+
+class AreaBars(Flowable):
+    """Page-1 chart: one coloured bar per risk area (stories this period), trigger count in red."""
+
+    ROW = 6.6 * mm
+
+    def __init__(self, dashboard: list[dict], width: float):
+        super().__init__()
+        self.rows, self.width = dashboard, width
+        self.height = self.ROW * len(dashboard) + 2
+
+    def wrap(self, *_):
+        return self.width, self.height
+
+    def draw(self):
+        c = self.canv
+        label_w, count_w = 52 * mm, 34 * mm
+        bar_x = label_w
+        bar_max = self.width - label_w - count_w
+        top = max((r["article_count"] for r in self.rows), default=0) or 1
+        for i, r in enumerate(self.rows):
+            y = self.height - (i + 1) * self.ROW
+            col = _area_color(r["id"])
+            if i % 2 == 0:
+                c.setFillColor(ZEBRA)
+                c.rect(0, y, self.width, self.ROW, stroke=0, fill=1)
+            c.setFillColor(col)
+            c.roundRect(2, y + 1.3 * mm, 9.5 * mm, self.ROW - 2.6 * mm, 3, stroke=0, fill=1)
+            c.setFillColor(colors.white)
+            c.setFont(FONT_BOLD, 7)
+            c.drawCentredString(2 + 4.75 * mm, y + self.ROW / 2 - 2.4, r["id"])
+            c.setFillColor(INK)
+            c.setFont(FONT, 8.2)
+            c.drawString(14 * mm, y + self.ROW / 2 - 2.8, r["short_label"][:30])
+            c.setFillColor(_tint(col, 0.85))
+            c.roundRect(bar_x, y + 1.6 * mm, bar_max, self.ROW - 3.2 * mm, 2, stroke=0, fill=1)
+            n = r["article_count"]
+            if n:
+                c.setFillColor(col)
+                c.roundRect(bar_x, y + 1.6 * mm, max(bar_max * n / top, 3 * mm), self.ROW - 3.2 * mm, 2, stroke=0, fill=1)
+            c.setFillColor(INK)
+            c.setFont(FONT_BOLD, 8.2)
+            txt = f"{n} stor{'y' if n == 1 else 'ies'}"
+            c.drawString(bar_x + bar_max + 3 * mm, y + self.ROW / 2 - 2.8, txt)
+            if r["trigger_count"]:
+                x = bar_x + bar_max + 3 * mm + pdfmetrics.stringWidth(txt, FONT_BOLD, 8.2) + 2.5 * mm
+                c.setFillColor(TRIGGER_RED)
+                c.circle(x + 2 * mm, y + self.ROW / 2, 2 * mm, stroke=0, fill=1)
+                c.setFillColor(colors.white)
+                c.setFont(FONT_BOLD, 6.5)
+                c.drawCentredString(x + 2 * mm, y + self.ROW / 2 - 2.2, str(r["trigger_count"]))
+
+
 # ── Styles ────────────────────────────────────────────────────────────────────
 
 def _styles() -> dict[str, ParagraphStyle]:
-    base = ParagraphStyle("base", fontName=FONT, fontSize=9, leading=12.5, textColor=INK, alignment=TA_LEFT)
+    base = ParagraphStyle("base", fontName=FONT, fontSize=9, leading=12.6, textColor=INK, alignment=TA_LEFT)
     return {
         "base": base,
-        "small": ParagraphStyle("small", parent=base, fontSize=7.5, leading=10, textColor=MUTED),
-        "h1": ParagraphStyle("h1", parent=base, fontName=FONT_BOLD, fontSize=14, leading=18, textColor=MTN_BLACK,
-                             spaceBefore=8, spaceAfter=6),
-        "area": ParagraphStyle("area", parent=base, fontName=FONT_BOLD, fontSize=11, leading=14, textColor=colors.white),
-        "area_sub": ParagraphStyle("area_sub", parent=base, fontSize=7.5, leading=10, textColor=colors.HexColor("#D9D9D9")),
-        "title": ParagraphStyle("title", parent=base, fontName=FONT_BOLD, fontSize=10.5, leading=13.5),
-        "label": ParagraphStyle("label", parent=base, fontName=FONT_BOLD, fontSize=7.5, leading=10,
-                                textColor=MUTED, spaceBefore=4),
-        "summary": ParagraphStyle("summary", parent=base, fontSize=10, leading=14.5),
-        "cell": ParagraphStyle("cell", parent=base, fontSize=8, leading=10.5),
-        "cell_b": ParagraphStyle("cell_b", parent=base, fontName=FONT_BOLD, fontSize=8, leading=10.5),
-        "th": ParagraphStyle("th", parent=base, fontName=FONT_BOLD, fontSize=7.5, leading=9.5, textColor=MTN_YELLOW),
-        "stat_n": ParagraphStyle("stat_n", parent=base, fontName=FONT_BOLD, fontSize=20, leading=23, textColor=MTN_BLACK),
-        "stat_l": ParagraphStyle("stat_l", parent=base, fontSize=7.5, leading=9.5, textColor=MUTED),
+        "small": ParagraphStyle("small", parent=base, fontSize=7.8, leading=10.6, textColor=MUTED),
+        "h1": ParagraphStyle("h1", parent=base, fontName=FONT_BOLD, fontSize=15, leading=18, textColor=MTN_BLACK),
+        "h1_sub": ParagraphStyle("h1_sub", parent=base, fontSize=8.3, leading=11, textColor=MUTED),
+        "h1_num": ParagraphStyle("h1_num", parent=base, fontName=FONT_BOLD, fontSize=15, leading=18,
+                                 textColor=MTN_BLACK, alignment=1),
+        "area": ParagraphStyle("area", parent=base, fontName=FONT_BOLD, fontSize=12, leading=15, textColor=colors.white),
+        "area_id": ParagraphStyle("area_id", parent=base, fontName=FONT_BOLD, fontSize=15, leading=18,
+                                  textColor=colors.white, alignment=1),
+        "area_sub": ParagraphStyle("area_sub", parent=base, fontSize=7.8, leading=10.5, textColor=colors.HexColor("#D9D9D9")),
+        "title": ParagraphStyle("title", parent=base, fontName=FONT_BOLD, fontSize=11.5, leading=14.5, textColor=MTN_BLACK),
+        "label": ParagraphStyle("label", parent=base, fontName=FONT_BOLD, fontSize=7.6, leading=10, textColor=MUTED,
+                                spaceAfter=2),
+        "summary": ParagraphStyle("summary", parent=base, fontSize=10.4, leading=15.5),
+        "cell": ParagraphStyle("cell", parent=base, fontSize=8.2, leading=10.8),
+        "cell_b": ParagraphStyle("cell_b", parent=base, fontName=FONT_BOLD, fontSize=8.2, leading=10.8),
+        "th": ParagraphStyle("th", parent=base, fontName=FONT_BOLD, fontSize=7.6, leading=9.6, textColor=MTN_YELLOW),
+        "stat_n": ParagraphStyle("stat_n", parent=base, fontName=FONT_BOLD, fontSize=24, leading=27, textColor=MTN_BLACK),
+        "stat_l": ParagraphStyle("stat_l", parent=base, fontName=FONT_BOLD, fontSize=7.8, leading=10, textColor=INK),
+        "right": ParagraphStyle("right", parent=base, fontSize=7.8, leading=10, textColor=MUTED, alignment=2),
     }
 
 
@@ -257,6 +395,11 @@ def _cover(meta: dict):
         top = PAGE_H - COVER_H
         c.setFillColor(MTN_BLACK)
         c.rect(0, top, PAGE_W, COVER_H, stroke=0, fill=1)
+        # decorative yellow rings (top right)
+        c.setStrokeColor(MTN_YELLOW)
+        for r, w in ((44 * mm, 2.2), (34 * mm, 1.2), (24 * mm, 0.7)):
+            c.setLineWidth(w)
+            c.circle(PAGE_W - 8 * mm, PAGE_H + 2 * mm, r, stroke=1, fill=0)
         c.setFillColor(MTN_YELLOW)
         c.rect(0, top - 3 * mm, PAGE_W, 3 * mm, stroke=0, fill=1)
         _draw_mark(c, MARGIN, PAGE_H - 26 * mm, meta["logo_path"], meta["org"])
@@ -285,6 +428,7 @@ def _later(meta: dict):
         c.setFillColor(MTN_YELLOW)
         c.rect(0, PAGE_H - 9 * mm, PAGE_W, 9 * mm, stroke=0, fill=1)
         c.setFillColor(MTN_BLACK)
+        c.rect(0, PAGE_H - 9.8 * mm, PAGE_W, 0.8 * mm, stroke=0, fill=1)
         c.setFont(FONT_BOLD, 8)
         c.drawString(MARGIN, PAGE_H - 5.8 * mm, f"{meta['org']} · {meta['title']}")
         c.setFont(FONT, 8)
@@ -302,168 +446,264 @@ def _footer(c, doc, meta: dict) -> None:
     c.setFillColor(MUTED)
     c.setFont(FONT, 7)
     c.drawString(MARGIN, 8 * mm, meta["classification"])
+    c.setFillColor(LINK)
+    c.drawCentredString(PAGE_W / 2, 8 * mm, "Click the blue buttons to read the full articles")
+    c.setFillColor(MUTED)
     c.drawRightString(PAGE_W - MARGIN, 8 * mm, f"Page {doc.page}")
     c.restoreState()
 
 
 # ── Sections ──────────────────────────────────────────────────────────────────
 
-def _section(title: str, st: dict) -> list:
-    bar = Table([[""]], colWidths=[18 * mm], rowHeights=[1.6 * mm],
-                style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), MTN_YELLOW)]))
-    bar.hAlign = "LEFT"
-    return [CondPageBreak(40 * mm), Spacer(1, 4 * mm), bar, Spacer(1, 1.5 * mm), Paragraph(_safe(title), st["h1"])]
+def _section(num: int, title: str, subtitle: str, st: dict, width: float) -> Table:
+    """Numbered section heading: yellow number tile + title + one-line 'what this tells you'."""
+    t = Table([[Paragraph(str(num), st["h1_num"]),
+                [Paragraph(_safe(title), st["h1"]), Paragraph(_safe(subtitle), st["h1_sub"])]]],
+              colWidths=[11 * mm, width - 11 * mm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), MTN_YELLOW),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LINEBELOW", (1, 0), (1, 0), 1, MTN_BLACK),
+        ("LEFTPADDING", (1, 0), (1, 0), 9),
+        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    return t
+
+
+def _with_heading(heading: Table, first) -> list:
+    """Never leave a heading alone at the bottom of a page."""
+    return [CondPageBreak(45 * mm), Spacer(1, 5 * mm), KeepTogether([heading, Spacer(1, 4 * mm), first])]
 
 
 def _key_figures(report: dict, st: dict, width: float) -> Table:
     dash = report["dashboard"]
     figures = [
-        (report["articleCount"], "relevant articles"),
-        (report["triggerCount"], "trigger events"),
-        (sum(1 for r in dash if r["article_count"]), f"of {len(dash)} risk areas active"),
-        (sum(1 for r in dash if r["signal_trend"] in ("upward", "new")), "areas with rising / new signal"),
+        (report["articleCount"], "relevant stories", MTN_YELLOW),
+        (report["triggerCount"], "trigger events", TRIGGER_RED),
+        (sum(1 for r in dash if r["article_count"]), f"of {len(dash)} risk areas active", colors.HexColor("#1D4ED8")),
+        (sum(1 for r in dash if r["signal_trend"] in ("upward", "new")), "areas rising / new", colors.HexColor("#EA580C")),
     ]
-    # each cell holds a list of two flowables (number + label)
-    cells = [[Paragraph(str(n), st["stat_n"]), Paragraph(_safe(lbl), st["stat_l"])] for n, lbl in figures]
-    t = Table([cells], colWidths=[width / 4] * 4)
+    gap = 3 * mm
+    tile_w = (width - 3 * gap) / 4
+    cells, widths, style = [], [], [("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                   ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]
+    for i, (n, label, col) in enumerate(figures):
+        col_i = len(cells)
+        cells.append([Paragraph(str(n), st["stat_n"]), Paragraph(_safe(label), st["stat_l"])])
+        widths.append(tile_w)
+        style += [("BACKGROUND", (col_i, 0), (col_i, 0), _tint(col, 0.85)),
+                  ("LINEABOVE", (col_i, 0), (col_i, 0), 3, col)]
+        if i < len(figures) - 1:
+            cells.append("")
+            widths.append(gap)
+            style.append(("LEFTPADDING", (col_i + 1, 0), (col_i + 1, 0), 0))
+    t = Table([cells], colWidths=widths)
+    t.setStyle(TableStyle(style))
+    return t
+
+
+def _info_box(html: str, st: dict, width: float, bg=LINK_SOFT, bar=LINK) -> Table:
+    t = Table([[Paragraph(html, st["cell"])]], colWidths=[width])
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
-        ("BOX", (0, 0), (-1, -1), 0.6, LINE),
-        ("LINEAFTER", (0, 0), (-2, -1), 0.6, LINE),
-        ("LINEABOVE", (0, 0), (-1, 0), 2.2, MTN_YELLOW),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BACKGROUND", (0, 0), (-1, -1), bg),
+        ("LINEBEFORE", (0, 0), (0, -1), 3, bar),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
         ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ("LEFTPADDING", (0, 0), (-1, -1), 9),
     ]))
     return t
 
 
 def _summary_box(text: str, st: dict, width: float) -> Table:
-    t = Table([[Paragraph(_safe(text), st["summary"])]], colWidths=[width])
+    t = Table([[[Paragraph("THE PERIOD AT A GLANCE", st["label"]), Paragraph(_safe(text), st["summary"])]]],
+              colWidths=[width])
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), MTN_YELLOW_SOFT),
-        ("LINEBEFORE", (0, 0), (0, -1), 4, MTN_BLACK),
-        ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+        ("LINEBEFORE", (0, 0), (0, -1), 5, MTN_YELLOW),
+        ("LEFTPADDING", (0, 0), (-1, -1), 14), ("RIGHTPADDING", (0, 0), (-1, -1), 14),
+        ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
     ]))
     return t
 
 
 def _dashboard(report: dict, st: dict, width: float) -> Table:
     head = ["ID", "Emerging risk area", "Baseline\nrating", "Baseline\nvelocity", "News signal\n(this period)",
-            "Suggested\nvelocity", "Articles", "Triggers"]
+            "Suggested\nvelocity", "Stories", "Triggers"]
     rows = [[Paragraph(_safe(h).replace("\n", "<br/>"), st["th"]) for h in head]]
     for r in report["dashboard"]:
         sugg = r["suggested_velocity"] or "–"
         sugg_style = st["cell_b"] if r["suggested_velocity"] and r["suggested_velocity"] != r["baseline_velocity"] else st["cell"]
         rows.append([
-            Paragraph(_safe(r["id"]), st["cell_b"]),
+            Chip(r["id"], _area_color(r["id"])),
             Paragraph(f"<b>{_safe(r['short_label'])}</b><br/><font size=6.8 color='#5F6670'>{_safe(r['name'])}</font>", st["cell"]),
             _rating_chip(r["baseline_rating"]),
             Paragraph(_safe(r["baseline_velocity"]), st["cell"]),
             TrendMark(r["signal_trend"]),
             Paragraph(_safe(sugg), sugg_style),
-            Paragraph(f"{r['article_count']} <font size=6.8 color='#5F6670'>(prev {r['previous_article_count']})</font>", st["cell"]),
-            Paragraph(f"<b>{r['trigger_count']}</b>" if r["trigger_count"] else "0", st["cell"]),
+            Paragraph(f"<b>{r['article_count']}</b> <font size=6.8 color='#5F6670'>(prev {r['previous_article_count']})</font>", st["cell"]),
+            Chip(str(r["trigger_count"]), TRIGGER_RED) if r["trigger_count"] else Paragraph("0", st["cell"]),
         ])
-    widths = [10 * mm, None, 17 * mm, 16 * mm, 24 * mm, 17 * mm, 18 * mm, 14 * mm]
-    fixed = sum(w for w in widths if w)
-    widths[1] = width - fixed
+    widths = [13 * mm, None, 17 * mm, 16 * mm, 24 * mm, 17 * mm, 17 * mm, 14 * mm]
+    widths[1] = width - sum(w for w in widths if w)
     t = Table(rows, colWidths=widths, repeatRows=1)
     style = [
         ("BACKGROUND", (0, 0), (-1, 0), MTN_BLACK),
+        ("LINEBELOW", (0, 0), (-1, 0), 2, MTN_YELLOW),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LINEBELOW", (0, 1), (-1, -1), 0.5, LINE),
-        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 5.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
         ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
     ]
     for i in range(1, len(rows)):
         if i % 2 == 0:
             style.append(("BACKGROUND", (0, i), (-1, i), ZEBRA))
-        if report["dashboard"][i - 1]["trigger_count"]:
-            style.append(("LINEBEFORE", (0, i), (0, i), 3, colors.HexColor("#D93025")))
     t.setStyle(TableStyle(style))
     return t
 
 
+def _risk_chip(a: dict) -> Chip:
+    return Chip(a["riskLabel"], _area_color(a["riskId"]))
+
+
+def _source_line(a: dict) -> str:
+    return _safe(f"{a['source'] or 'Unknown source'}  ·  {_fmt_date(a['publishedAt'])}")
+
+
 def _trigger_cards(report: dict, st: dict, width: float) -> list:
     out = []
+    inner = width - 22
     for a in report["triggerEvents"]:
+        top = Table([[Inline([Chip("TRIGGER EVENT", TRIGGER_RED), _risk_chip(a)]),
+                      Paragraph(_source_line(a), st["right"])]], colWidths=[inner * 0.62, inner * 0.38])
+        top.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
         body = [
-            Inline([Chip("TRIGGER EVENT", colors.HexColor("#D93025")), Chip(a["riskLabel"], MTN_BLACK, MTN_YELLOW)]),
-            Spacer(1, 3),
-            Paragraph(f"<b>{_safe(a['trigger'] or '')}</b>", st["base"]),
-            Paragraph(f"<link href='{_safe(a['url'])}' color='#0B5CAD'>{_safe(a['title'])}</link>", st["base"]),
-            Paragraph(_safe(f"{a['source'] or 'Unknown source'} · {_fmt_date(a['publishedAt'])}"), st["small"]),
+            top, Spacer(1, 5),
+            Paragraph(f"<font color='#D93025'><b>Warning sign:</b></font> <b>{_safe(a['trigger'] or '')}</b>", st["base"]),
+            Spacer(1, 2),
+            Paragraph(f"<link href='{_safe(a['url'])}'>{_safe(a['title'])}</link>", st["title"]),
+            Spacer(1, 5),
+            LinkButton(a["url"]),
         ]
         t = Table([[body]], colWidths=[width])
         t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), TRIGGER_SOFT),
             ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#F2B8B5")),
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFF5F4")),
-            ("LINEBEFORE", (0, 0), (0, -1), 3, colors.HexColor("#D93025")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 9), ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ("LINEBEFORE", (0, 0), (0, -1), 4, TRIGGER_RED),
+            ("LEFTPADDING", (0, 0), (-1, -1), 11), ("RIGHTPADDING", (0, 0), (-1, -1), 11),
+            ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
         ]))
-        out += [KeepTogether([t]), Spacer(1, 2.5 * mm)]
+        out.append(t)
     return out
 
 
 def _area_header(group: dict, st: dict, width: float) -> Table:
     r = group["area"]
-    left = [Paragraph(_safe(f"{r['id']}  ·  {r['name']}"), st["area"]),
-            Paragraph(_safe(f"Key concerns: {r['key_concerns']}"), st["area_sub"])]
+    col = _area_color(r["id"])
+    mid = [Paragraph(_safe(r["name"]), st["area"]),
+           Paragraph(_safe(f"Key concerns: {r['key_concerns']}"), st["area_sub"])]
     right = [Inline([_rating_chip(r["baseline_rating"]), Chip(f"Velocity: {r['baseline_velocity']}", MTN_YELLOW, MTN_BLACK)]),
-             Spacer(1, 3),
-             Paragraph(_safe(f"{r['article_count']} article(s) · {r['trigger_count']} trigger(s) · signal: {TREND_TEXT[r['signal_trend']]}"),
-                       st["area_sub"])]
-    t = Table([[left, right]], colWidths=[width - 62 * mm, 62 * mm])
+             Spacer(1, 4),
+             Paragraph(_safe(f"{r['article_count']} stor{'y' if r['article_count'] == 1 else 'ies'} · "
+                             f"{r['trigger_count']} trigger(s) · signal: {TREND_TEXT[r['signal_trend']]}"), st["area_sub"])]
+    t = Table([[Paragraph(_safe(r["id"]), st["area_id"]), mid, right]],
+              colWidths=[19 * mm, width - 19 * mm - 60 * mm, 60 * mm])
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), MTN_BLACK),
-        ("LINEBELOW", (0, 0), (-1, -1), 2.2, MTN_YELLOW),
+        ("BACKGROUND", (0, 0), (0, 0), col),
+        ("BACKGROUND", (1, 0), (-1, 0), MTN_BLACK),
+        ("LINEBELOW", (0, 0), (-1, -1), 3, col),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
-        ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+        ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
     ]))
     return t
 
 
+def _plain(t: Table, extra: Optional[list] = None) -> Table:
+    t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                           ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                           ("VALIGN", (0, 0), (-1, -1), "TOP")] + (extra or [])))
+    return t
+
+
 def _article_card(a: dict, st: dict, width: float) -> Table:
-    chips = [Chip(a["riskLabel"], MTN_BLACK, MTN_YELLOW)]
+    """
+    One story, in clearly separated bands:
+      header (chips + date) | title + blue 'Read the full article' button |
+      What happened  /  What it could mean for MTN Ghana | Implications | What we should do | Also reported by
+    The card is one table with several rows, so a long card can continue on the next page.
+    """
+    col = _area_color(a["riskId"])
+    col_hex = _hex(col)
+    pad = 12
+    inner = width - 2 * pad
+
+    chips = [_risk_chip(a), Chip(f"Relevance {a['relevance']}/100", colors.HexColor("#EEEEEE"), INK, bold=False)]
     if a["isTriggerEvent"]:
-        chips.insert(0, Chip("TRIGGER EVENT", colors.HexColor("#D93025")))
-    chips.append(Chip(f"Relevance {a['relevance']}", colors.HexColor("#EEEEEE"), INK, bold=False))
-    body = [
-        Inline(chips),
-        Spacer(1, 4),
-        Paragraph(f"<link href='{_safe(a['url'])}' color='#111111'>{_safe(a['title'])}</link>", st["title"]),
-        Paragraph(_safe(f"{a['source'] or 'Unknown source'} · {_fmt_date(a['publishedAt'])}"), st["small"]),
-    ]
+        chips.insert(0, Chip("TRIGGER EVENT", TRIGGER_RED))
+    header = _plain(Table([[Inline(chips), Paragraph(_safe(_fmt_date(a["publishedAt"])), st["right"])]],
+                          colWidths=[inner * 0.7, inner * 0.3]), [("VALIGN", (0, 0), (-1, -1), "MIDDLE")])
+
+    title = [Paragraph(f"<link href='{_safe(a['url'])}'>{_safe(a['title'])}</link>", st["title"])]
     if a["isTriggerEvent"] and a.get("trigger"):
-        body.append(Paragraph(f"<font color='#D93025'><b>Trigger:</b></font> {_safe(a['trigger'])}", st["cell"]))
-    body += [
-        Paragraph("SUMMARY", st["label"]), Paragraph(_safe(a["summary"]), st["base"]),
-        Paragraph("RISK SCENARIO FOR MTN GHANA", st["label"]), Paragraph(_safe(a["scenario"]), st["base"]),
-        Paragraph("IMPLICATIONS", st["label"]),
-    ]
-    for imp in a["implications"]:
-        col = IMPLICATION_COLORS.get(imp["type"], MUTED).hexval().replace("0x", "#")
-        body.append(Paragraph(f"<font color='{col}'><b>{_safe(imp['type'].upper())}</b></font>  {_safe(imp['text'])}",
-                              st["base"]))
-    body.append(Paragraph("RECOMMENDED ACTIONS", st["label"]))
-    for i, act in enumerate(a["actions"], 1):
-        body.append(Paragraph(f"<b>{i}.</b>  {_safe(act)}", st["base"]))
+        title += [Spacer(1, 3), Paragraph(f"<font color='#D93025'><b>Warning sign:</b></font> {_safe(a['trigger'])}", st["cell"])]
+    button = LinkButton(a["url"])
+    title += [Spacer(1, 5), _plain(Table(
+        [[Paragraph(f"Source: <b>{_safe(a['source'] or 'Unknown source')}</b>", st["small"]), button]],
+        colWidths=[inner - button.width - 2, button.width + 2]), [("VALIGN", (0, 0), (-1, -1), "MIDDLE")])]
+
+    half = (inner - 4 * mm) / 2
+    two_col = _plain(Table([[
+        [Paragraph(f"<font color='{col_hex}'>WHAT HAPPENED</font>", st["label"]), Paragraph(_safe(a["summary"]), st["base"])],
+        "",
+        [Paragraph(f"<font color='{col_hex}'>WHAT IT COULD MEAN FOR MTN GHANA</font>", st["label"]),
+         Paragraph(_safe(a["scenario"]), st["base"])],
+    ]], colWidths=[half, 4 * mm, half]), [
+        ("BACKGROUND", (2, 0), (2, 0), _tint(col, 0.92)),
+        ("LEFTPADDING", (2, 0), (2, 0), 8), ("RIGHTPADDING", (2, 0), (2, 0), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (2, 0), (2, 0), 7),
+    ])
+
+    imp_rows = [[Chip(imp["type"].upper(), IMPLICATION_COLORS.get(imp["type"], MUTED)), Paragraph(_safe(imp["text"]), st["base"])]
+                for imp in a["implications"]]
+    implications = [Paragraph(f"<font color='{col_hex}'>IMPLICATIONS</font>", st["label"])]
+    if imp_rows:
+        implications.append(_plain(Table(imp_rows, colWidths=[27 * mm, inner - 27 * mm]),
+                                   [("BOTTOMPADDING", (0, 0), (-1, -1), 2.5), ("TOPPADDING", (0, 0), (0, -1), 1)]))
+
+    act_rows = [[NumberDot(i), Paragraph(_safe(act), st["base"])] for i, act in enumerate(a["actions"], 1)]
+    actions = Table([[Paragraph("WHAT WE SHOULD DO", st["label"]), ""]] + act_rows,
+                    colWidths=[9 * mm, inner - 9 * mm - 2])
+    actions.setStyle(TableStyle([
+        ("SPAN", (0, 0), (1, 0)),
+        ("BACKGROUND", (0, 0), (-1, -1), MTN_YELLOW_SOFT),
+        ("LINEBEFORE", (0, 0), (0, -1), 3, MTN_YELLOW),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("TOPPADDING", (0, 0), (-1, 0), 6), ("BOTTOMPADDING", (0, -1), (-1, -1), 6),
+    ]))
+
+    rows = [[header], [title], [two_col], [implications], [actions]]
     others = a.get("alsoReportedBy") or []
     if others:
-        links = ", ".join(f"<link href='{_safe(o['url'])}' color='#0B5CAD'>{_safe(o['source'] or 'link')}</link>"
+        links = ", ".join(f"<link href='{_safe(o['url'])}'><font color='{LINK_HEX}'><u>{_safe(o['source'] or 'link')}</u></font></link>"
                           for o in others[:12])
         more = f" and {len(others) - 12} more" if len(others) > 12 else ""
-        body.append(Paragraph(f"<b>Also reported by ({len(others)}):</b> {links}{more}", st["small"]))
-    t = Table([[body]], colWidths=[width])
+        rows.append([Paragraph(f"<b>Same story also reported by ({len(others)}):</b> {links}{more}", st["small"])])
+
+    # header + title repeat if a long card continues on the next page
+    t = Table(rows, colWidths=[width], repeatRows=2)
     t.setStyle(TableStyle([
-        ("BOX", (0, 0), (-1, -1), 0.6, LINE),
-        ("LINEBEFORE", (0, 0), (0, -1), 3, colors.HexColor("#D93025") if a["isTriggerEvent"] else MTN_YELLOW),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+        ("BOX", (0, 0), (-1, -1), 0.7, LINE),
+        ("LINEBEFORE", (0, 0), (0, -1), 4, TRIGGER_RED if a["isTriggerEvent"] else col),
+        ("BACKGROUND", (0, 0), (-1, 0), TRIGGER_SOFT if a["isTriggerEvent"] else _tint(col, 0.88)),
+        ("LINEBELOW", (0, 1), (-1, 1), 0.5, LINE),
+        ("LEFTPADDING", (0, 0), (-1, -1), pad), ("RIGHTPADDING", (0, 0), (-1, -1), pad),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, 0), (-1, 0), 5),
+        ("TOPPADDING", (0, 1), (-1, 1), 8), ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 10),
     ]))
     return t
 
@@ -472,30 +712,32 @@ def _key_terms(report: dict, st: dict, width: float) -> Table:
     rows = [[Paragraph("<b>Term</b>", st["th"]), Paragraph("<b>What it means</b>", st["th"])]]
     for item in report.get("keyTerms") or []:
         rows.append([Paragraph(f"<b>{_safe(item['term'])}</b>", st["cell"]), Paragraph(_safe(item["definition"]), st["cell"])])
-    t = Table(rows, colWidths=[42 * mm, width - 42 * mm], repeatRows=1)
+    t = Table(rows, colWidths=[44 * mm, width - 44 * mm], repeatRows=1)
     style = [
         ("BACKGROUND", (0, 0), (-1, 0), MTN_BLACK),
+        ("LINEBELOW", (0, 0), (-1, 0), 2, MTN_YELLOW),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LINEBELOW", (0, 1), (-1, -1), 0.5, LINE),
-        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
     ]
     style += [("BACKGROUND", (0, i), (-1, i), ZEBRA) for i in range(2, len(rows), 2)]
     t.setStyle(TableStyle(style))
     return t
 
 
-def _legends(report: dict, page_url: str, st: dict) -> list:
+def _legends(report: dict, page_url: str, st: dict, width: float) -> list:
     vel = report.get("velocityLegend") or {}
-    out = [Spacer(1, 3 * mm),
-           Paragraph(f"<b>View all signals online:</b> <link href='{_safe(page_url)}' color='#0B5CAD'>{_safe(page_url)}</link>",
-                     st["base"]),
-           Spacer(1, 2 * mm),
-           Paragraph("<b>Velocity:</b> " + _safe("; ".join(f"{k} = {v}" for k, v in vel.items())), st["small"]),
-           Paragraph(_safe("Signal trend compares this period with the previous period of the same length "
-                           "(Upward / No change / Downward; New = no signals in the previous period). "
-                           "Baseline ratings come from the risk register and are only changed by the risk team; "
-                           "the news signal is guidance for that review."), st["small"])]
+    out = []
+    if page_url:
+        out += [_info_box(f"<b>View all signals online:</b> <link href='{_safe(page_url)}'><font color='{LINK_HEX}'>"
+                          f"<u>{_safe(page_url)}</u></font></link>", st, width), Spacer(1, 3 * mm)]
+    out += [Paragraph("<b>Velocity:</b> " + _safe("; ".join(f"{k} = {v}" for k, v in vel.items())), st["small"]),
+            Spacer(1, 1.5 * mm),
+            Paragraph(_safe("Signal trend compares this period with the previous period of the same length "
+                            "(Upward / No change / Downward; New = no signals in the previous period). "
+                            "Baseline ratings come from the risk register and are only changed by the risk team; "
+                            "the news signal is guidance for that review."), st["small"])]
     return out
 
 
@@ -536,38 +778,59 @@ def render_newsletter_pdf(
         PageTemplate(id="later", frames=[body_frame], onPage=_later(meta)),
     ])
 
-    story: list = [NextPageTemplate("later"), _key_figures(report, st, width), Spacer(1, 2 * mm)]
-    story.append(Paragraph(
-        "<b>New to this newsletter?</b> Each article is labelled with one of our 8 emerging risk areas "
-        "(ER1–ER8). Terms such as <i>baseline rating</i>, <i>velocity</i>, <i>signal trend</i> and "
-        "<i>trigger event</i> are explained in the <b>Key terms</b> section at the end.", st["small"]))
-    story.append(Spacer(1, 2 * mm))
-    story += _section("1. Executive summary", st)
-    story.append(_summary_box(report["executiveSummary"], st, width))
-    story += _section("2. Risk dashboard", st)
-    story.append(_dashboard(report, st, width))
-
-    n = 3
+    # section list (numbers follow what is actually in this issue)
+    sections = ["Executive summary", "Risk dashboard"]
     if report["triggerEvents"]:
-        story += _section(f"{n}. Trigger events ({len(report['triggerEvents'])})", st)
-        story += _trigger_cards(report, st, width)
-        n += 1
+        sections.append("Trigger events")
+    if report["groups"]:
+        sections.append("Signals by risk area")
+    sections.append("Key terms")
+    num = {name: i for i, name in enumerate(sections, 1)}
+
+    story: list = [NextPageTemplate("later"), _key_figures(report, st, width), Spacer(1, 3 * mm)]
+    contents = "  ·  ".join(f"<b>{i}</b> {_safe(name)}" for name, i in num.items())
+    story.append(_info_box(
+        f"<b>In this issue:</b> {contents}<br/>"
+        "<b>New to this newsletter?</b> Every story is labelled with one of our 8 emerging risk areas (ER1–ER8), each "
+        "with its own colour. Terms such as <i>baseline rating</i>, <i>velocity</i>, <i>signal trend</i> and "
+        "<i>trigger event</i> are explained under <b>Key terms</b> at the end. "
+        f"<font color='{LINK_HEX}'><b>Blue buttons</b></font> open the full article.", st, width))
+
+    story += _with_heading(_section(num["Executive summary"], "Executive summary",
+                                    "The period in under a minute", st, width),
+                           _summary_box(report["executiveSummary"], st, width))
+    story += [Spacer(1, 5 * mm), KeepTogether([
+        Paragraph("STORIES BY RISK AREA THIS PERIOD  <font color='#D93025'>(red dot = trigger events)</font>", st["label"]),
+        Spacer(1, 1.5 * mm), AreaBars(report["dashboard"], width)])]
+    story += _with_heading(_section(num["Risk dashboard"], "Risk dashboard",
+                                    "This period's news signal next to the official risk-register baseline", st, width),
+                           _dashboard(report, st, width))
+
+    if report["triggerEvents"]:
+        cards = _trigger_cards(report, st, width)
+        story += _with_heading(_section(num["Trigger events"], f"Trigger events ({len(cards)})",
+                                        "News that matched a pre-defined warning sign - review these first", st, width),
+                               cards[0])
+        for card in cards[1:]:
+            story += [Spacer(1, 3 * mm), KeepTogether([card])]
 
     if report["groups"]:
-        story += _section(f"{n}. Signals by risk area", st)
+        story.append(PageBreak())
+        story.append(KeepTogether([_section(num["Signals by risk area"], "Signals by risk area",
+                                            "Every relevant story this period, grouped by emerging risk area", st, width)]))
         for g in report["groups"]:
             cards = [_article_card(a, st, width) for a in g["articles"]]
-            story.append(KeepTogether([_area_header(g, st, width), Spacer(1, 2.5 * mm), cards[0]]))
+            story += [CondPageBreak(70 * mm), Spacer(1, 6 * mm),
+                      KeepTogether([_area_header(g, st, width), Spacer(1, 3 * mm), cards[0]])]
             for card in cards[1:]:
-                story += [Spacer(1, 2.5 * mm), card]
-            story.append(Spacer(1, 5 * mm))
-        n += 1
+                # start a card only if a good part of it fits; otherwise begin it on a new page
+                story += [Spacer(1, 4 * mm), CondPageBreak(110 * mm), card]
 
-    story += _section(f"{n}. Key terms – how to read this newsletter", st)
-    story.append(_key_terms(report, st, width))
-    n += 1
-
-    story += _section(f"{n}. More information", st)
-    story += _legends(report, page_url, st)
+    story += [PageBreak()] if report["groups"] else []
+    story += [KeepTogether([_section(num["Key terms"], "Key terms - how to read this newsletter",
+                                     "Plain-language definitions of the labels used above", st, width),
+                            Spacer(1, 4 * mm)]),
+              _key_terms(report, st, width), Spacer(1, 5 * mm)]
+    story += _legends(report, page_url, st, width)
     doc.build(story)
     return path

@@ -82,6 +82,20 @@ def analysis_to_json(analysis: Optional[dict]) -> Optional[str]:
     return json.dumps(analysis, ensure_ascii=False)
  
  
+def display_sentiment(sentiment: Optional[str], analysis: Optional[dict]) -> Optional[str]:
+    """
+    The positive / negative badge readers see. When the AI "So what?" analysis exists, show its
+    verdict for MTN Ghana (analysis["impact"]: positive | negative | neutral | mixed), so the badge
+    always agrees with the "Good or bad?" text. Otherwise show the FinBERT tone of the text.
+    The stored FinBERT sentiment is NOT changed (it still feeds the impact estimate and alert tier).
+    """
+    if isinstance(analysis, dict):
+        impact = str(analysis.get("impact") or "").strip().lower()
+        if impact in ALLOWED_IMPACT:
+            return impact
+    return sentiment
+
+
 def parse_analysis(raw: Any) -> Optional[dict]:
     """
     Parse the stored articles.analysis value. Returns None when missing/invalid, and also for

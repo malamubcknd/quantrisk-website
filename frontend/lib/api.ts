@@ -250,6 +250,8 @@ export interface NewsArticle {
   analysis?: SoWhatAnalysis | null;  // "So what?" analyst view (null for older articles)
   body?: string;
   sourceName: string | null;
+  /** world cyber / tech / AI / telecom news with no Ghana angle (shown with a "Global" label) */
+  isGlobal?: boolean;
   publishedAt: string | null;
   scrapedAt: string | null;
   category: string | null;
@@ -368,6 +370,8 @@ export interface NewsAlert {
   subcategory: string | null;
   headline: string;
   sourceName: string | null;
+  /** world cyber / tech / AI / telecom news with no Ghana angle (shown with a "Global" label) */
+  isGlobal?: boolean;
   severity: number;
   impactGhsMid: number | null;
   mtnRelevance: number | null;

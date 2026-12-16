@@ -1183,6 +1183,8 @@ def _sentiment_badge(sentiment: str | None) -> str:
         return _badge_cell("#3a1010", "#801e1e", "#ff5555", "Negative")
     if sent == "positive":
         return _badge_cell("#082e16", "#125e2e", "#34d399", "Positive")
+    if sent == "mixed":
+        return _badge_cell("#2e2607", "#7a5c00", "#fbbf24", "Mixed")
     return _badge_cell("#202530", "#3d465c", "#94a3b8", "Neutral")
 
 
@@ -1190,6 +1192,13 @@ def _relevance_badge(relevance: float | None) -> str:
     if relevance is None:
         return ""
     return _badge_cell("#0d244a", "#1b4382", "#60a5fa", f"MTN {int(relevance * 100)}%")
+
+
+def _global_badge(is_global: bool | None) -> str:
+    """World cyber / tech / telecom news with no Ghana angle (kept via GLOBAL_KEYWORDS)."""
+    if not is_global:
+        return ""
+    return _badge_cell("#0b2a33", "#155e75", "#22d3ee", "&#127760; Global")
 
 
 def _severity_badge(severity: float | None) -> str:
@@ -1319,6 +1328,7 @@ def _render_single_article_row(i: int, a: dict) -> str:
     url = a.get("url", "#")
 
     badges_html = _badges_row(
+        _global_badge(a.get("is_global")),
         _tier_badge(a.get("alert_tier")),
         _category_badge(a.get("category")),
         _subcategory_badge(a.get("subcategory")),
@@ -1401,6 +1411,7 @@ def _render_single_alert_row(a: dict) -> str:
     card_border_left = "#ef4444" if tier == "Critical" else "#f97316"
 
     badges_html = _badges_row(
+        _global_badge(a.get("is_global")),
         _tier_badge(tier),
         _category_badge(a.get("category")),
         _subcategory_badge(a.get("subcategory")),
@@ -1694,6 +1705,22 @@ def render_alert_html(alerts: list[dict]) -> str:
     """
 
 
+# ── Category order in the emails (EMAIL_CATEGORY_ORDER in email_config.py) ──────
+
+def _ordered_categories(grouped: dict) -> list:
+    """
+    (category, items) pairs in EMAIL_CATEGORY_ORDER; categories not in that list come
+    after, alphabetically. Without the setting, the old alphabetical order is kept.
+    """
+    try:
+        from ..config import email_config as _cfg
+        order = [str(c).strip().lower() for c in (getattr(_cfg, "EMAIL_CATEGORY_ORDER", None) or [])]
+    except Exception:  # noqa: BLE001
+        order = []
+    rank = {c: i for i, c in enumerate(order)}
+    return sorted(grouped.items(), key=lambda kv: (rank.get(kv[0].lower(), len(rank)), kv[0].lower()))
+
+
 # ── CONSOLIDATED NEWS DIGEST (HEAD OF RISKS) ──────────────────────────────────
 
 def render_consolidated_news_digest_html(articles: list[dict]) -> str:
@@ -1716,7 +1743,7 @@ def render_consolidated_news_digest_html(articles: list[dict]) -> str:
         """)
     else:
         count = 1
-        for cat, cat_articles in sorted(grouped.items()):
+        for cat, cat_articles in _ordered_categories(grouped):
             articles_cells.append(_render_section_divider(cat))
             for a in cat_articles:
                 articles_cells.append(_render_single_article_row(count, a))
@@ -1828,7 +1855,7 @@ def render_consolidated_alert_html(alerts: list[dict]) -> str:
         </tr>
         """)
     else:
-        for cat, cat_alerts in sorted(grouped.items()):
+        for cat, cat_alerts in _ordered_categories(grouped):
             alerts_cells.append(_render_section_divider(cat))
             for a in cat_alerts:
                 alerts_cells.append(_render_single_alert_row(a))

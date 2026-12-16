@@ -186,10 +186,10 @@ def run_scan(source: str = "manual script", days: Optional[int] = None,
                         sum(len(a["queries"]) for a in cfg["risk_areas"]))
             candidates, counts = scan_google_news(cfg, known_urls, known_keys, rejected, days=days, only_area=only_area)
             logger.info("Fetched %d results -> %d new candidates (too old %d, undated %d, duplicate url %d, "
-                        "duplicate title %d, previously rejected %d, failed queries %d)",
+                        "duplicate title %d, previously rejected %d, no 'Ghana' mention %d, failed queries %d)",
                         counts["fetched"], counts["new_candidates"], counts["too_old"], counts["undated"],
                         counts["duplicate_url"], counts["duplicate_title"], counts["previously_rejected"],
-                        counts["query_errors"])
+                        counts.get("not_about_ghana", 0), counts["query_errors"])
             if dry_run:
                 counts["candidates_preview"] = [
                     {"area_query": c.query_risk_id, "title": c.title, "source": c.source,

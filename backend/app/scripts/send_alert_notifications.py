@@ -25,7 +25,8 @@ from app.models.risk_score import RiskScore
 from app.services.email_service import (
     load_sent_ids, mark_sent, render_alert_html, render_consolidated_alert_html, send_email
 )
-from app.services.so_what_service import parse_analysis
+from app.services.so_what_service import parse_analysis, display_sentiment
+from app.services.nlp_service import is_global_article  # "Global" label
 from app.services.email_rules import (
     ALERT_RULES, WAITING, AlertItem, Context, alert_delivery_blocker, first_failed_rule,
 )
@@ -78,9 +79,10 @@ def fetch_unsent_alerts(db, sent_ids: set[str]) -> tuple[list[dict], int]:
             "tier": alert.tier,
             "category": alert.category,
             "subcategory": risk.subcategory,
-            "sentiment": risk.sentiment,
+            "sentiment": display_sentiment(risk.sentiment, parse_analysis(article.analysis)),  # matches "Good or bad?"
             "headline": alert.headline,
             "source_name": alert.source_name,
+            "is_global": is_global_article(article.title, article.body, article.source_name),
             "severity": alert.severity,
             "impact_ghs_mid": alert.impact_ghs_mid,
             "mtn_relevance": alert.mtn_relevance,

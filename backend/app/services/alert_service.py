@@ -182,6 +182,9 @@ def get_alert_summary(db: Session) -> dict:
     }
 
 
+from .nlp_service import is_global_article  # noqa: E402  ("Global" label)
+
+
 def _alert_to_dict(alert: Alert, article: Article | None = None) -> dict:
     # NOTE: the summary is read from the database (generated once when the article was
     # processed). It is NOT regenerated per request, which used to trigger an AI call
@@ -200,6 +203,7 @@ def _alert_to_dict(alert: Alert, article: Article | None = None) -> dict:
         "subcategory":    alert.subcategory,
         "headline":       alert.headline,
         "sourceName":     alert.source_name,
+        "isGlobal":       bool(article is not None and is_global_article(article.title, article.body, article.source_name)),
         "severity":       alert.severity,
         "impactGhsMid":   alert.impact_ghs_mid,
         "mtnRelevance":   alert.mtn_relevance,

@@ -3,6 +3,7 @@ STEP 1 - NEWS SCANNING (Google News RSS only).
 
 scan_google_news(cfg) -> (candidates, counts)
   - one Google News RSS search per configured query, limited to the last N days
+  - GHANA FILTER: only results that mention Ghana (Ghana keyword, or a Ghanaian publisher) are kept
   - de-duplicated by URL and by near-identical title, within the batch AND against
     articles already stored / results already rejected
   - nothing is written here; the pipeline stores only articles the AI labels
@@ -67,6 +68,23 @@ def similar(a: str, b: str, threshold: float) -> bool:
     if abs(len(a) - len(b)) > max(len(a), len(b)) * (1 - threshold) + 5:
         return False
     return SequenceMatcher(None, a, b).ratio() >= threshold
+
+
+def is_about_ghana(title: str, snippet: str, source: str, settings: dict) -> bool:
+    """
+    GHANA FILTER. True if the headline/snippet contains a Ghana keyword (whole word, e.g.
+    'Ghana', 'Accra', 'BoG', 'GH¢') or the publisher is a Ghanaian outlet (e.g. 'GhanaWeb',
+    '3News'). Both lists empty = no filter (everything passes).
+    """
+    keywords = [str(k).strip().lower() for k in (settings.get("ghana_keywords") or []) if str(k).strip()]
+    sources = [str(s).strip().lower() for s in (settings.get("ghana_sources") or []) if str(s).strip()]
+    if not keywords and not sources:
+        return True
+    text = f"{title or ''} {snippet or ''}".lower()
+    if any(re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", text) for k in keywords):
+        return True
+    src = (source or "").lower()
+    return bool(src) and any(s in src for s in sources)
 
 
 def _strip_html(raw: str) -> str:
@@ -139,7 +157,8 @@ def scan_google_news(
     delay = float(settings.get("query_delay_seconds", 1.5))
 
     counts = {"queries": 0, "query_errors": 0, "fetched": 0, "too_old": 0, "undated": 0,
-              "duplicate_url": 0, "duplicate_title": 0, "previously_rejected": 0, "new_candidates": 0}
+              "duplicate_url": 0, "duplicate_title": 0, "previously_rejected": 0, "not_about_ghana": 0,
+              "new_candidates": 0}
     errors: list[str] = []
     batch: list[Candidate] = []
     batch_urls: set[str] = set()
@@ -166,6 +185,9 @@ def scan_google_news(
                     continue
                 if c.published_at < cutoff:
                     counts["too_old"] += 1
+                    continue
+                if not is_about_ghana(c.title, c.snippet, c.source, settings):
+                    counts["not_about_ghana"] += 1     # e.g. Nigerian / global news with no Ghana angle
                     continue
                 if c.url in known_urls or c.url in batch_urls:
                     counts["duplicate_url"] += 1

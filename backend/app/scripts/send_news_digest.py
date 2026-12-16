@@ -23,7 +23,8 @@ from app.models.database import SessionLocal
 from app.services.email_service import (
     load_sent_ids, mark_sent, render_news_digest_html, render_consolidated_news_digest_html, send_email
 )
-from app.services.so_what_service import parse_analysis
+from app.services.so_what_service import parse_analysis, display_sentiment
+from app.services.nlp_service import is_global_article  # "Global" label
 from app.services.email_rules import (
     Context, news_categories, news_delivery_blocker, select_news_for_category,
 )
@@ -59,13 +60,14 @@ def fetch_top_articles_for_category(db, category: str, sent_ids: set[str], now: 
             "summary": article.summary,
             "analysis": parse_analysis(article.analysis),   # AI implications analysis
             "source_name": article.source_name,
+            "is_global": is_global_article(article.title, article.body, article.source_name),
             "published_at": article.published_at.isoformat() if article.published_at else None,
             "alert_tier": risk.alert_tier,
             "mtn_relevance": risk.mtn_relevance,
             "severity": risk.severity,
             "category": risk.category,
             "subcategory": risk.subcategory,
-            "sentiment": risk.sentiment,
+            "sentiment": display_sentiment(risk.sentiment, parse_analysis(article.analysis)),  # matches "Good or bad?"
         })
     return result, waiting
 
